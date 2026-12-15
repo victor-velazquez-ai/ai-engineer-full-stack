@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, Path, UploadFile, status
+
+from criba_intake.api.dependencies import get_repository
+from criba_intake.api.errors import AppError
+from criba_intake.core.security import RecruiterPrincipal, get_principal
+from criba_intake.domain.models import CVRead, CVUploadMetadata, ErrorResponse
+from criba_intake.repositories.memory import MemoryRepository
+
+
+router = APIRouter(prefix="/cvs", tags=["CVs"])
+MAX_PDF_BYTES = 2 * 1024 * 1024
+CV_ID_PATTERN = r"^cv-[a-z0-9]+(?:-[a-z0-9]+)*$"
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=CVRead,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}, 413: {"model": ErrorResponse}, 415: {"model": ErrorResponse}},
+)
+async def create_cv(
+    file: Annotated[UploadFile, File(description="CV SINTÉTICO en PDF")],
+    vacante_id: Annotated[str, Form(pattern=r"^vac-[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)],
+    principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
+    repository: Annotated[MemoryRepository, Depends(get_repository)],
+) -> CVRead:
+    metadata = CVUploadMetadata(vacante_id=vacante_id)
+    if not repository.vacancy_belongs_to(metadata.vacante_id, principal.tenant_id):
+        raise AppError(404, "not_found", "Recurso no encontrado.")
+    content = await file.read(MAX_PDF_BYTES + 1)
+    if len(content) > MAX_PDF_BYTES:
+        raise AppError(413, "pdf_too_large", "El PDF excede el máximo de 2 MiB.")
+    if file.content_type != "application/pdf" or not content.startswith(b"%PDF"):
+        raise AppError(415, "unsupported_media_type", "Se requiere un archivo PDF.")
+    return repository.create_cv(
+        tenant_id=principal.tenant_id,
+        vacante_id=metadata.vacante_id,
+        filename=file.filename or "cv-sintetico.pdf",
+        content_type=file.content_type,
+        pdf=content,
+    )
+
+
+@router.get(
+    "/{cv_id}",
+    response_model=CVRead,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+async def read_cv(
+    cv_id: Annotated[str, Path(pattern=CV_ID_PATTERN, max_length=80)],
+    principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
+    repository: Annotated[MemoryRepository, Depends(get_repository)],
+) -> CVRead:
+    record = repository.get_cv(cv_id, principal.tenant_id)
+    if record is None:
+        raise AppError(404, "not_found", "Recurso no encontrado.")
+    return record
