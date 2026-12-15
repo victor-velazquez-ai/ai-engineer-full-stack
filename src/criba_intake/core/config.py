@@ -30,7 +30,6 @@ class Settings:
     cost_limit_usd: Decimal = Decimal("1.50")
     data_dir: Path = REPO_ROOT / "data" / "fs1"
     ledger_path: Path = REPO_ROOT / "local" / "cost-ledger.jsonl"
-    openai_key: str = ""
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -47,13 +46,13 @@ class Settings:
             ledger_path=Path(
                 configuration.get("CRIBA_LEDGER_PATH", str(REPO_ROOT / "local" / "cost-ledger.jsonl"))
             ),
-            openai_key=configuration.get("OPENAI_API_KEY", "").strip(),
         )
 
     def openai_api_key(self) -> str:
-        if not self.openai_key:
+        api_key = _configuration().get("OPENAI_API_KEY", "").strip()
+        if not api_key:
             raise RuntimeError("Falta OPENAI_API_KEY en el entorno o en .env")
-        return self.openai_key
+        return api_key
 
     def public_view(self) -> dict[str, object]:
         return {
