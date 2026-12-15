@@ -55,7 +55,11 @@ def main() -> None:
             ("sofia", "sofia1234"),
         )
     after = ledger_snapshot()
-    cost = str(Decimal(str(after["spent_usd"])) - Decimal(str(before["spent_usd"])))
+    cost = (
+        "0"
+        if args.provider == "fake"
+        else str(Decimal(str(after["spent_usd"])) - Decimal(str(before["spent_usd"])))
+    )
     package.json("stream-timings.json", arrivals)
     if args.provider == "openai":
         package.json("ledger-snapshot.json", after)
