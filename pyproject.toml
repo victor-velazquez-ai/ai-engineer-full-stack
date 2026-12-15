@@ -29,7 +29,7 @@ build-backend = "hatchling.build"
 packages = ["src/criba_intake"]
 
 [tool.pytest.ini_options]
-addopts = "-ra"
+addopts = "-ra --basetemp=.pytest_tmp"
 markers = [
   "challenge: pruebas del reto FS1",
   "live: pruebas que requieren red y crédito",
