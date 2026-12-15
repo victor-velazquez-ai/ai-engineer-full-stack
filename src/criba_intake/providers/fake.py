@@ -14,7 +14,7 @@ class FakeModelProvider:
     provider_name = "fake"
     model_id = "fake-sha256-v1"
 
-    def __init__(self, data_dir: Path, *, chunk_delay_seconds: float = 0.012) -> None:
+    def __init__(self, data_dir: Path, *, chunk_delay_seconds: float = 0.075) -> None:
         gold = json.loads((data_dir / "gold.json").read_text(encoding="utf-8"))
         self._profiles = {
             sha256: CandidateProfile.model_validate(document["profile"])

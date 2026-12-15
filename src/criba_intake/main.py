@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import itertools
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from criba_intake.api.errors import install_error_handlers
 from criba_intake.api.routes_cvs import router as cvs_router
@@ -13,6 +15,27 @@ from criba_intake.api.routes_vacantes import router as vacancies_router
 _request_numbers = itertools.count(1)
 
 
+class RequestContextMiddleware:
+    """Añade request ID sin envolver ni almacenar en buffer un stream SSE."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_id = Headers(scope=scope).get("x-request-id") or f"request-{next(_request_numbers):06d}"
+        scope.setdefault("state", {})["request_id"] = request_id
+
+        async def send_with_request_id(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["X-Request-ID"] = request_id
+            await send(message)
+
+        await self.app(scope, receive, send_with_request_id)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Criba Intake API",
@@ -20,13 +43,7 @@ def create_app() -> FastAPI:
         description="CASO FICTICIO · CVs sintéticos · FS1",
     )
 
-    @app.middleware("http")
-    async def request_context(request: Request, call_next):
-        request.state.request_id = request.headers.get("x-request-id") or f"request-{next(_request_numbers):06d}"
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request.state.request_id
-        return response
-
+    app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
     app.include_router(health_router)
     app.include_router(cvs_router)

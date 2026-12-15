@@ -10,5 +10,9 @@ class ProviderUnavailable(ProviderError):
     pass
 
 
+class ProviderQuotaExceeded(ProviderUnavailable):
+    pass
+
+
 class ProviderBadResponse(ProviderError):
     pass

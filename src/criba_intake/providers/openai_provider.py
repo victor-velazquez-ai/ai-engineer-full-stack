@@ -7,7 +7,7 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpe
 
 from criba_intake.core.config import Settings
 from criba_intake.domain.models import CandidateProfile
-from criba_intake.providers.errors import ProviderBadResponse, ProviderTimeout, ProviderUnavailable
+from criba_intake.providers.errors import ProviderBadResponse, ProviderQuotaExceeded, ProviderTimeout, ProviderUnavailable
 from criba_intake.providers.ledger import CostLedger, CostLimitExceeded, usage_from_response
 
 
@@ -103,7 +103,13 @@ def _map_error(exc: Exception) -> Exception:
         return exc
     if isinstance(exc, APITimeoutError):
         return ProviderTimeout("el proveedor excedió el timeout")
-    if isinstance(exc, (RateLimitError, APIConnectionError)):
+    if isinstance(exc, RateLimitError):
+        body = getattr(exc, "body", None)
+        code = body.get("code") if isinstance(body, dict) else None
+        if code == "insufficient_quota":
+            return ProviderQuotaExceeded("cuota insuficiente")
+        return ProviderUnavailable("el proveedor no está disponible")
+    if isinstance(exc, APIConnectionError):
         return ProviderUnavailable("el proveedor no está disponible")
     if isinstance(exc, APIStatusError):
         return ProviderBadResponse("el proveedor devolvió un error")
