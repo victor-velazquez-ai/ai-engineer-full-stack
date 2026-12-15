@@ -24,5 +24,7 @@ async def list_candidates_challenge(
     principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
     repository: Annotated[MemoryRepository, Depends(get_repository)],
 ) -> list[CandidateRead]:
-    del vacante_id, principal, repository
-    raise AppError(501, "challenge_pending", "Implementa el reto FS1.")
+    candidates = repository.list_candidates(vacante_id, principal.tenant_id)
+    if candidates is None:
+        raise AppError(404, "not_found", "Recurso no encontrado.")
+    return candidates
