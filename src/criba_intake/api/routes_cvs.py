@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Path, UploadFile, status
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from criba_intake.api.dependencies import get_repository
+from criba_intake.api.dependencies import ModelProviderDependency, get_repository
 from criba_intake.api.errors import AppError
 from criba_intake.core.security import RecruiterPrincipal, get_principal
-from criba_intake.domain.models import CVRead, CVUploadMetadata, ErrorResponse
+from criba_intake.domain.models import CVRead, CVUploadMetadata, ErrorResponse, ExtractionRead
+from criba_intake.domain.ports import ModelProvider
+from criba_intake.providers.errors import ProviderBadResponse, ProviderTimeout, ProviderUnavailable
 from criba_intake.repositories.memory import MemoryRepository
 
 
@@ -59,3 +64,84 @@ async def read_cv(
     if record is None:
         raise AppError(404, "not_found", "Recurso no encontrado.")
     return record
+
+
+@router.post(
+    "/{cv_id}/extracciones",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ExtractionRead,
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        502: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+        504: {"model": ErrorResponse},
+    },
+)
+async def extract_cv(
+    cv_id: Annotated[str, Path(pattern=CV_ID_PATTERN, max_length=80)],
+    principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
+    repository: Annotated[MemoryRepository, Depends(get_repository)],
+    provider: Annotated[ModelProvider, ModelProviderDependency],
+) -> ExtractionRead:
+    record = repository.get_cv(cv_id, principal.tenant_id)
+    pdf = repository.get_pdf(cv_id, principal.tenant_id)
+    if record is None or pdf is None:
+        raise AppError(404, "not_found", "Recurso no encontrado.")
+    try:
+        profile = await provider.extract_profile(pdf)
+    except ProviderTimeout:
+        raise AppError(504, "provider_timeout", "El proveedor no respondió a tiempo.") from None
+    except ProviderUnavailable:
+        raise AppError(503, "provider_unavailable", "El proveedor no está disponible.") from None
+    except ProviderBadResponse:
+        raise AppError(502, "provider_error", "El proveedor devolvió una respuesta inválida.") from None
+    extraction = ExtractionRead(
+        id=f"ext-{record.id}",
+        cv_id=record.id,
+        provider=provider.provider_name,
+        model=provider.model_id,
+        profile=profile,
+        created_at=datetime.now(UTC),
+    )
+    repository.save_extraction(extraction)
+    return extraction
+
+
+async def require_extraction(
+    cv_id: Annotated[str, Path(pattern=CV_ID_PATTERN, max_length=80)],
+    principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
+    repository: Annotated[MemoryRepository, Depends(get_repository)],
+) -> ExtractionRead:
+    extraction = repository.get_extraction(cv_id, principal.tenant_id)
+    if extraction is None:
+        raise AppError(404, "not_found", "Recurso no encontrado.")
+    return extraction
+
+
+@router.get(
+    "/{cv_id}/resumen/stream",
+    response_class=EventSourceResponse,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+async def stream_cv_summary(
+    extraction: Annotated[ExtractionRead, Depends(require_extraction)],
+    provider: Annotated[ModelProvider, ModelProviderDependency],
+) -> AsyncIterator[ServerSentEvent]:
+    yield ServerSentEvent(
+        event="meta",
+        data={"provider": provider.provider_name, "model": provider.model_id},
+    )
+    try:
+        async for chunk in provider.stream_summary(extraction.profile):
+            yield ServerSentEvent(event="delta", data={"text": chunk})
+    except ProviderTimeout:
+        yield ServerSentEvent(event="error", data={"code": "provider_timeout", "message": "El proveedor no respondió a tiempo."})
+        return
+    except ProviderUnavailable:
+        yield ServerSentEvent(event="error", data={"code": "provider_unavailable", "message": "El proveedor no está disponible."})
+        return
+    except ProviderBadResponse:
+        yield ServerSentEvent(event="error", data={"code": "provider_error", "message": "El stream terminó con un error."})
+        return
+    yield ServerSentEvent(event="done", data={"complete": True})
