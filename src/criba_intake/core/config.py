@@ -6,9 +6,20 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal, cast
 
+from dotenv import dotenv_values
+
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_KEY_FILE = REPO_ROOT.parent / "AI-academy-n-coach" / "local" / "openai-clave.txt"
+REPO_ENV_FILE = REPO_ROOT / ".env"
+
+
+def _configuration() -> dict[str, str]:
+    file_values = {
+        key: value
+        for key, value in dotenv_values(REPO_ENV_FILE).items()
+        if value is not None
+    }
+    return file_values | os.environ
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,32 +30,30 @@ class Settings:
     cost_limit_usd: Decimal = Decimal("1.50")
     data_dir: Path = REPO_ROOT / "data" / "fs1"
     ledger_path: Path = REPO_ROOT / "local" / "cost-ledger.jsonl"
-    key_file: Path = DEFAULT_KEY_FILE
+    openai_key: str = ""
 
     @classmethod
     def from_env(cls) -> Settings:
-        raw_mode = os.getenv("CRIBA_MODEL_MODE", "fake").lower()
+        configuration = _configuration()
+        raw_mode = configuration.get("CRIBA_MODEL_MODE", "fake").lower()
         if raw_mode not in {"fake", "openai"}:
             raise ValueError("CRIBA_MODEL_MODE must be fake or openai")
         return cls(
             model_mode=cast(Literal["fake", "openai"], raw_mode),
-            model_id=os.getenv("CRIBA_MODEL_ID", "gpt-6-luna"),
-            model_timeout_seconds=float(os.getenv("CRIBA_MODEL_TIMEOUT_SECONDS", "20")),
-            cost_limit_usd=Decimal(os.getenv("CRIBA_COST_LIMIT_USD", "1.50")),
-            data_dir=Path(os.getenv("CRIBA_DATA_DIR", str(REPO_ROOT / "data" / "fs1"))),
-            ledger_path=Path(os.getenv("CRIBA_LEDGER_PATH", str(REPO_ROOT / "local" / "cost-ledger.jsonl"))),
-            key_file=Path(os.getenv("CRIBA_OPENAI_KEY_FILE", str(DEFAULT_KEY_FILE))),
+            model_id=configuration.get("CRIBA_MODEL_ID", "gpt-6-luna"),
+            model_timeout_seconds=float(configuration.get("CRIBA_MODEL_TIMEOUT_SECONDS", "20")),
+            cost_limit_usd=Decimal(configuration.get("CRIBA_COST_LIMIT_USD", "1.50")),
+            data_dir=Path(configuration.get("CRIBA_DATA_DIR", str(REPO_ROOT / "data" / "fs1"))),
+            ledger_path=Path(
+                configuration.get("CRIBA_LEDGER_PATH", str(REPO_ROOT / "local" / "cost-ledger.jsonl"))
+            ),
+            openai_key=configuration.get("OPENAI_API_KEY", "").strip(),
         )
 
     def openai_api_key(self) -> str:
-        environment_key = os.getenv("OPENAI_API_KEY", "").strip()
-        if environment_key:
-            return environment_key
-        if self.key_file.is_file():
-            file_key = self.key_file.read_text(encoding="utf-8").strip()
-            if file_key:
-                return file_key
-        raise RuntimeError("Falta OPENAI_API_KEY o el archivo local de clave")
+        if not self.openai_key:
+            raise RuntimeError("Falta OPENAI_API_KEY en el entorno o en .env")
+        return self.openai_key
 
     def public_view(self) -> dict[str, object]:
         return {

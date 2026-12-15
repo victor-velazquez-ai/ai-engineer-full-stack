@@ -21,7 +21,7 @@ uv run --frozen fastapi dev src/criba_intake/main.py
 uv run --frozen pytest -m "not live and not challenge"
 ```
 
-La documentación queda en `http://127.0.0.1:8000/docs`. Para usar OpenAI, define `CRIBA_MODEL_MODE=openai`. La clave se toma en tiempo de ejecución de `OPENAI_API_KEY` o, sólo en la laptop del curso, del archivo hermano `AI-academy-n-coach/local/openai-clave.txt`. La clave nunca se imprime, registra, captura ni agrega a git. Cada llamada real reserva presupuesto y se asienta en `local/cost-ledger.jsonl`; el curso aborta antes de superar US$1.50.
+La documentación queda en `http://127.0.0.1:8000/docs`. Para usar OpenAI, define `CRIBA_MODEL_MODE=openai`. La clave se toma en tiempo de ejecución de `OPENAI_API_KEY`, ya sea desde el entorno o desde el `.env` local y gitignored del repositorio. La clave nunca se imprime, registra, captura ni agrega a git. Cada llamada real reserva presupuesto y se asienta en `local/cost-ledger.jsonl`; el curso aborta antes de superar US$1.50.
 
 Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y `marcus/marcus1234` para Northstar Health. HTTP Basic es sólo el puente docente de FS1, no la recomendación de producción.
 
