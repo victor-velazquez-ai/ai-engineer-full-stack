@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "label": "CV SINTÉTICO · todos los datos son ficticios",
+  "documents": {
+    "01d23a7083a6f8f0aade4e346456fb501c0c1a86e8ba56297164921884d77333": {
+      "cv_id": "cv-meridian-diana",
+      "tenant_id": "meridian-logistics",
+      "vacante_id": "vac-meridian-ops-001",
+      "filename": "cv-sintetico-diana-ortiz.pdf",
+      "profile": {
+        "full_name": "Diana Ortiz",
+        "email": "diana.ortiz@example.com",
+        "phone": "+1-202-555-0101",
+        "location": "Austin, TX",
+        "current_title": "Operations Analyst",
+        "years_experience": 5,
+        "skills": [
+          "Python",
+          "SQL",
+          "FastAPI"
+        ]
+      }
+    },
+    "ea91d914c13fd8233217674cc53a50ccefc00f2619b4689673d85516dccf269e": {
+      "cv_id": "cv-meridian-maya",
+      "tenant_id": "meridian-logistics",
+      "vacante_id": "vac-meridian-ops-001",
+      "filename": "cv-sintetico-maya-chen.pdf",
+      "profile": {
+        "full_name": "Maya Chen",
+        "email": "maya.chen@example.com",
+        "phone": "+1-202-555-0102",
+        "location": "Dallas, TX",
+        "current_title": "Backend Engineer",
+        "years_experience": 4,
+        "skills": [
+          "Python",
+          "FastAPI",
+          "PostgreSQL"
+        ]
+      }
+    },
+    "92d455a8f30cab116c9361cc389d2886567b14091dec2e75d94b528b077bd855": {
+      "cv_id": "cv-northstar-omar",
+      "tenant_id": "northstar-health",
+      "vacante_id": "vac-northstar-data-001",
+      "filename": "cv-sintetico-omar-haddad.pdf",
+      "profile": {
+        "full_name": "Omar Haddad",
+        "email": "omar.haddad@example.com",
+        "phone": "+1-202-555-0103",
+        "location": "Boston, MA",
+        "current_title": "Clinical Data Engineer",
+        "years_experience": 6,
+        "skills": [
+          "Python",
+          "SQL",
+          "HL7"
+        ]
+      }
+    }
+  }
+}
