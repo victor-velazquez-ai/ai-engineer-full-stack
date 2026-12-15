@@ -7,7 +7,6 @@ Este repositorio acompaña los doce cursos del módulo. Hoy contiene FS1: una AP
 Se requiere Python 3.12 o posterior y `uv`. Instala `uv` y sincroniza el entorno:
 
 ```powershell
-$env:UV_PYTHON_DOWNLOADS='never'
 uv sync --frozen
 ```
 
