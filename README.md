@@ -34,7 +34,8 @@ uv run --frozen pytest tests/unit --cov=criba_intake --cov-report=term-missing
 
 `tests/postgres/`, las migraciones, las semillas, Playwright y el check completo
 sí necesitan `criba-pg` levantado y `CRIBA_DATABASE_URL` configurado. La suite
-histórica completa se ejecuta con el candado de la máquina de producción:
+histórica completa y el check completo necesitan además Node y el Chromium
+de Playwright (sección FS3):
 
 ```powershell
 uv run --frozen pytest -m "not live and not fs10_challenge" -q
@@ -51,8 +52,14 @@ En `fs10-final`, completa `tests/challenge/test_fs10_challenge.py`: prueba la
 extracción grabada de Diana, el cuerpo estructurado y una sola llamada; después
 selecciona `invalid-json.txt` y exige un 502 `provider_error` sanitizado. El
 check exige verde contra el código correcto y rojo contra tres versiones rotas;
-una prueba vacía o `assert True` no pasa. La referencia vive en
-`solucion-fs10`, tag `fs10-reto-solucion`.
+una prueba vacía o `assert True` no pasa. Para verificar sólo el reto, sin
+Postgres, Node ni navegador:
+
+```powershell
+uv run --frozen python scripts/check.py --solo-reto
+```
+
+La referencia vive en `solucion-fs10`, tag `fs10-reto-solucion`.
 
 ## FS3 · React, Next.js y streaming
 
