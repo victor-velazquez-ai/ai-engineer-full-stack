@@ -8,6 +8,8 @@ from collections.abc import Collection
 REQUIRED_REVIEW_CHECKS: tuple[str, ...] = (
     "scope-clear",
     "tests-green",
+    "tenant-isolation",
+    "no-secrets",
 )
 
 
