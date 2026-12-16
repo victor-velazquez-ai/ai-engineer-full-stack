@@ -251,29 +251,5 @@
   ],
   "total_monthly_usd": 96.75,
   "total_note": "El total es ejemplo docente porque depende de los supuestos; sólo las tarifas con ejemplo_docente false vienen de una fuente verificada.",
-  "billing_note": "Claude en Bedrock se factura por AWS Marketplace y aparece bajo el proveedor del modelo, no bajo Amazon Bedrock; por eso el presupuesto cubre toda la cuenta, sin filtro por servicio.",
-  "budget": {
-    "name": "criba-intake-mensual",
-    "type": "COST",
-    "period": "MONTHLY",
-    "scope": "toda la cuenta, sin filtro por servicio",
-    "limit_usd": 130,
-    "notifications": [
-      {"type": "ACTUAL", "threshold_percent": 80, "subscriber": "equipo-criba@example.com"},
-      {"type": "FORECASTED", "threshold_percent": 100, "subscriber": "equipo-criba@example.com"}
-    ],
-    "note": "Avisa por gasto real o previsto; no es un tope duro y no detiene el gasto."
-  },
-  "alarm": {
-    "name": "criba-intake-dlq-con-mensajes",
-    "namespace": "AWS/SQS",
-    "metric": "ApproximateNumberOfMessagesVisible",
-    "queue": "criba-intake-cvs-dlq",
-    "statistic": "Maximum",
-    "period_seconds": 300,
-    "evaluation_periods": 1,
-    "threshold": 1,
-    "comparison": "GreaterThanOrEqualToThreshold",
-    "note": "Un mensaje en la cola de fallidos exige investigar; la alarma avisa, no recupera."
-  }
+  "billing_note": "Claude en Bedrock se factura por AWS Marketplace y aparece bajo el proveedor del modelo, no bajo Amazon Bedrock; por eso el presupuesto cubre toda la cuenta, sin filtro por servicio."
 }
