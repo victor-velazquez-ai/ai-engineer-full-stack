@@ -10,7 +10,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $outDir = [System.IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
-$python = "C:\Users\rotci\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\python.exe"
+$python = Join-Path $repoRoot '.venv\Scripts\python.exe'
 $suffix = if ($State -eq "fs3-final") { "" } else { "-solucion" }
 $ansiPath = Join-Path $outDir "stdout$suffix.ansi"
 $plainPath = Join-Path $outDir "stdout$suffix.txt"
@@ -24,8 +24,6 @@ $env:CRIBA_MODEL_MODE = "fake"
 $env:CRIBA_DATABASE_URL = "postgresql+psycopg://criba:criba@127.0.0.1:55432/criba"
 $env:CRIBA_CORS_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000,http://127.0.0.1:3100"
 $env:CRIBA_CHECK_FRONTEND_PORT = "3100"
-$env:UV_PYTHON = "C:\Users\rotci\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\python.exe"
-$env:UV_PYTHON_DOWNLOADS = "never"
 $env:UV_CACHE_DIR = Join-Path $repoRoot ".cache\uv"
 $env:PYTHONPATH = "$(Join-Path $repoRoot '.venv\Lib\site-packages');$(Join-Path $repoRoot 'src')"
 

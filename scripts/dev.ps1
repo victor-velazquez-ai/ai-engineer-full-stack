@@ -1,9 +1,7 @@
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$uv = "C:\Users\rotci\.local\bin\uv.exe"
-$env:UV_PYTHON = "C:\Users\rotci\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\python.exe"
-$env:UV_PYTHON_DOWNLOADS = "never"
+$uv = (Get-Command uv -ErrorAction Stop).Source
 $env:UV_CACHE_DIR = Join-Path $repoRoot ".cache\uv"
 $env:CRIBA_MODEL_MODE = "fake"
 $env:CRIBA_DATABASE_URL = "postgresql+psycopg://criba:criba@127.0.0.1:55432/criba"
