@@ -11,7 +11,103 @@ uv sync --frozen
 ```
 
 El modo de modelo predeterminado es falso, determinista y sin red. FS2, FS3,
-FS8 y FS10 no llaman a OpenAI.
+FS8, FS9 y FS10 no llaman a OpenAI; FS9 tampoco llama a AWS.
+
+## FS9 · AWS para AI Engineers
+
+FS9 diseña la arquitectura objetivo de Criba Intake en AWS **sin cuenta,
+consola, CLI ni red**. Todo lo que muestre AWS es **SIMULACIÓN**: nada está
+desplegado. Lo único real son los archivos de `infra/` y la salida del
+verificador local. La cuenta `111122223333` es la cuenta de ejemplo de la
+documentación de AWS, no una cuenta real; la región es `us-east-1`.
+
+| Archivo | Qué contiene |
+|---|---|
+| `infra/access-inventory.json` | por proceso (`api`, `worker`), `observed` y `target`; cada permiso objetivo con razón y lección |
+| `infra/api-policy.json`, `infra/worker-policy.json` | políticas IAM mínimas del objetivo: sólo `Allow`, acciones y ARN exactos |
+| `infra/cost-plan.json` | región, fecha, supuestos con unidades, líneas con fuente o `ejemplo_docente`, total, presupuesto y alarma |
+| `infra/template.json` | CloudFormation JSON mínima y **no desplegada**: dos roles, cola con cola de fallidos, bucket, alarma y presupuesto |
+
+### Cómo leer el inventario
+
+`observed` resume lo que hace hoy el código de `fs8-final` con Compose: el
+API guarda el PDF en disco, escribe en Postgres y encola en Redis; el
+trabajador consume de Redis y llama un proveedor HTTP falso. Ninguno usa AWS:
+`aws_permissions_today` está vacío y una prueba confirma que `src/` no importa
+`boto3`. `target` es la arquitectura objetivo aprobada: el API guarda el CV en
+S3, escribe en la base y encola en SQS; el trabajador recibe y borra de SQS,
+lee el CV de S3, invoca el modelo y guarda el perfil procesado en la base; los
+secretos viven en Secrets Manager. Cada proceso lee sus propios secretos con
+su rol de tarea (el API, la credencial de la base y la llave de sesiones; el
+trabajador, sólo la credencial de la base), sin inyección del rol de
+ejecución. El webhook firmado de FS5 queda en `observed` y no pasa al
+objetivo. Un permiso objetivo nunca se presenta como permiso usado hoy.
+`not_iam` explica lo que no pide permiso IAM: conectarse a la base usa su
+credencial, y la imagen y los logs los maneja el rol de ejecución de ECS.
+
+El trabajador invoca Claude Sonnet 5.5 (`anthropic.claude-sonnet-5-5`) por el
+perfil geográfico US `us.anthropic.claude-sonnet-5-5`: en `us-east-1` el ID
+solo no se invoca bajo demanda, y el perfil enruta a `us-east-1`, `us-east-2`
+y `us-west-2`, así que los CVs, que son datos personales, se quedan en
+regiones de EE. UU. Por eso la política nombra el perfil y el modelo en cada
+una de esas regiones; los ARN de modelo llevan la cuenta vacía. Los secretos
+se nombran con `-??????`, porque Secrets Manager agrega un guion y seis
+caracteres aleatorios; `-*` podría alcanzar otros secretos.
+
+### Verificador y plan de costos
+
+```powershell
+uv run --frozen python scripts/check.py --solo-reto
+```
+
+Corre sólo con JSON y la biblioteca estándar: sin AWS, red, Docker, DuckDB ni
+servicios. Compara el conjunto exacto acción/recurso de cada política contra
+el inventario y rechaza comodines, acciones o recursos de más, permisos
+ausentes y una acción correcta sobre un recurso equivocado. En el plan revisa
+región, fecha, unidades (hora, GB-mes, solicitud, tóken), que cada cantidad
+salga de sus supuestos, que subtotales y total cuadren, que sólo las tarifas
+del ledger del curso se presenten como verificadas y que lo demás diga
+`"ejemplo_docente": true`. El aviso de gasto real no debe saltar con el gasto
+estimado. La plantilla debe tener la forma mínima y las mismas políticas que
+`infra/`.
+
+El plan es una estimación, no una cotización: los supuestos y el total son
+ejemplo docente. RDS y el balanceador usan cifras de ejemplo docente porque
+sus tablas no dieron una tarifa reproducible. Los tókenes de Bedrock usan la
+tarifa verificada de Claude Sonnet 5.5 con el perfil geográfico US en
+`us-east-1`: US$2.20 por millón de entrada y US$11.00 por millón de salida.
+El perfil global cobra cerca de 10 % menos, pero puede enrutar a cualquier
+región. Un presupuesto avisa por gasto real o previsto; no detiene el gasto.
+Claude en Bedrock se factura por AWS Marketplace, bajo el proveedor del
+modelo y no bajo Amazon Bedrock, así que el presupuesto cubre toda la cuenta,
+sin filtro por servicio.
+
+### Reto FS9 y checkpoints
+
+En `fs9-final`, repara `infra/worker-policy.json` (le sobran permisos y le
+falta uno) y agrega a `infra/cost-plan.json` el presupuesto y la alarma de la
+cola de fallidos, iguales a los de `template.json`. El inventario aprobado no
+se edita: el verificador lo compara con `fs9-final`. En ese checkpoint sólo
+las pruebas `fs9_challenge` quedan en rojo. El verificador mata nueve
+mutantes en copias temporales: acción `*`, acción adicional, recurso
+adicional, permiso necesario ausente, acción correcta sobre recurso
+incorrecto, plan sin presupuesto, plan sin alarma, controles vacíos y
+`assert True`. El reto de FS8, ya resuelto, entra a la suite normal.
+
+`fs9-inicio` coincide con `fs8-final`; `aws-s1` trae inventario, políticas y
+su verificador; `aws-s2` agrega plan de costos, plantilla y el verificador
+completo; `fs9-final` deja sólo el reto pendiente. La referencia verde vive
+en `solucion-fs9`, tag `fs9-reto-solucion`.
+
+| Lo que se enseña en FS9 | Legado o alternativa que se nombra |
+|---|---|
+| roles y credenciales temporales | llaves de acceso de larga vida |
+| ECS con Fargate para estos contenedores | EC2 administrado a mano; Lambda para otra forma de carga |
+| SQS como cola objetivo | Redis como implementación local actual |
+| S3 y RDS administrados | disco local y PostgreSQL autogestionado |
+| Secrets Manager con rotación | secretos dentro de la imagen; Parameter Store sin rotación automática |
+| retención explícita de logs | retención indefinida por omisión |
+| CloudFormation JSON revisable | cambios manuales; CDK y Terraform como panorama |
 
 ## FS8 · ingeniería de datos para AI Engineers
 
@@ -546,6 +642,11 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `dat-s2` | runner de extremo a extremo, capturador e imagen de datos |
 | `fs8-final` | FS8 completo; sólo falta activar la regla `email_valid` |
 | `fs8-reto-solucion` | correo inválido en cuarentena y cinco mutantes muertos |
+| `fs9-inicio` | mismo commit exacto que `fs8-final`, antes de integrar el reto FS8 |
+| `aws-s1` | inventario `observed`/`target`, políticas mínimas y su verificador |
+| `aws-s2` | plan de costos, plantilla no desplegada y verificador completo |
+| `fs9-final` | FS9 completo; sólo falta reparar la política del trabajador y el plan |
+| `fs9-reto-solucion` | política exacta, presupuesto, alarma y nueve mutantes muertos |
 
 ## API que se enseña / API de legado
 
@@ -596,6 +697,7 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 - `src/criba_intake/demos/`: demos FS1 y generadores de evidencia FS2.
 - `src/criba_intake/data_pipeline/`: capas y SQL versionado de FS8.
 - `data/fs8/raw/`: 24 registros sintéticos y deterministas de FS8.
+- `infra/`: inventario, políticas IAM, plan de costos y plantilla no desplegada de FS9 (**SIMULACIÓN**).
 - `data/fs1/`: tres CVs sintéticos y su oro determinista.
 - `data/fs3/evidence.json`: fragmentos sintéticos por hash y campo.
 - `frontend/`: App Router, componentes, cliente API y pruebas Playwright.
