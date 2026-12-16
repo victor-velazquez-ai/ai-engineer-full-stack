@@ -11,7 +11,105 @@ uv sync --frozen
 ```
 
 El modo de modelo predeterminado es falso, determinista y sin red. FS2, FS3,
-FS8, FS9 y FS10 no llaman a OpenAI; FS9 tampoco llama a AWS.
+FS8, FS9 y FS10 no llaman a OpenAI; FS9 tampoco llama a AWS. FS12 es
+Markdown y biblioteca estándar: no llama a nada.
+
+## FS12 · diseño de sistemas de IA
+
+Un **documento de diseño** escribe la decisión antes del diagrama:
+requisitos, supuestos, números con procedencia, presupuesto por petición,
+arquitectura pieza por pieza, plan de falla, compensaciones, métricas y una
+defensa de cinco minutos. FS12 no agrega dependencias ni código de producto.
+Criba Intake, Northstar, Meridian y los tres casos son **caso ficticio**.
+
+| Archivo | Qué contiene |
+|---|---|
+| `docs/diseno/plantilla.md` | el documento vacío: diez secciones con títulos exactos y tres tablas |
+| `docs/diseno/rubrica.md` | qué comprueba el verificador, qué revisa una persona y qué no se juzga |
+| `docs/diseno/caso-criba.md` | caso 1: Criba Intake para diez mil empresas, con cola, trabajadores y respaldo |
+| `docs/diseno/caso-rag.md` | caso 2: asistente RAG con permisos, citas, abstención y evals |
+| `docs/diseno/reto.md` | caso 3, el reto: redactor de vacantes en streaming, sólo desde `fs12-final` |
+
+### Copiar la plantilla
+
+```powershell
+Copy-Item docs/diseno/plantilla.md docs/diseno/mi-diseno.md
+```
+
+No cambies los títulos de nivel dos. Los comentarios `<!-- -->` explican cada
+sección y no cuentan como contenido. Las tablas tienen formatos fijos para
+que el verificador las lea sin adivinar:
+
+| Sección | Tabla o formato |
+|---|---|
+| `## Números` | `\| concepto \| valor \| unidad \| procedencia \|` |
+| `## Presupuesto por petición` | `\| paso \| latencia \| costo \| procedencia \|`, con una última fila `total` |
+| `## Plan de falla` | `\| falla \| señal \| respuesta \| qué ve el usuario \|` |
+| `## Compensaciones` | una viñeta por compensación con `**Ganamos:**` y `**Pagamos:**` |
+
+Procedencia es `ejemplo docente` o una URL `https://` con la fecha de
+consulta en formato `AAAA-MM-DD`. En los casos, cada precio de modelo cita su
+página oficial con fecha `2026-12-16`; volúmenes, objetivos, latencias y
+tokens son ejemplo docente. Los dos modelos son `claude-sonnet-5-5`, primario,
+y `gpt-6.2-sol`, respaldo: el mismo precio en este corte no implica la misma
+calidad, latencia ni disponibilidad.
+
+### Correr el verificador
+
+```powershell
+uv run --frozen python scripts/check.py --solo-reto                          # docs/diseno/reto.md
+uv run --frozen python scripts/check.py --solo-reto docs/diseno/mi-diseno.md # tu propio documento
+```
+
+Corre sin red, Docker, DuckDB ni servicios. Da un mensaje en español por
+regla incumplida y termina en `[reto FS12] verde` o `[reto FS12] rojo:` con
+el resumen. Con una ruta propia sólo corre el verificador; con el reto
+también corre sus pruebas y los mutantes.
+
+**Comprueba:** las diez secciones, con sus títulos y en orden, y las tres
+subsecciones de Requisitos; que ninguna esté vacía; que el documento no sea
+la plantilla ni un caso, ni siquiera con otro formato (compara un hash del
+texto en minúsculas, sin Markdown decorativo y con espacios colapsados); que
+cada fila de Números tenga cifra, unidad y procedencia; que cada paso del
+presupuesto tenga latencia en ms o s, costo en US$ o un guion largo, y
+procedencia, y que la última fila sea `total`; que toda cantidad con unidad
+del resto del documento (`US$`, `ms`, `s`, `tokens`, `/s`, `%`, `GB`,
+`CV/día` y otras) aparezca como valor en Números; una falla del modelo o del
+proveedor; y dos compensaciones con contenido.
+
+**No comprueba:** el estilo, si la arquitectura es "la correcta", si la
+cuenta cuadra ni si la respuesta a una falla es buena. Eso lo revisa una
+persona con la rúbrica.
+
+### Reto FS12 y checkpoints
+
+En `fs12-final`, `docs/diseno/reto.md` es un borrador del **caso 3, Redactor
+de vacantes de Criba Intake** (caso ficticio): el reclutador escribe notas
+sueltas, el sistema redacta la vacante en streaming, una persona la aprueba
+antes de publicarla y nada cruza entre empresas. Usa conceptos de S00 que los
+casos 1 y 2 tocan poco: streaming, tiempo al primer token, velocidad por
+token y límite de tasa. El borrador tiene cuatro huecos que el verificador
+marca: una fila de Números sin procedencia, una cifra del texto que no está
+en la tabla, un plan de falla sin falla del modelo y una sola compensación.
+En ese checkpoint sólo las pruebas `fs12_challenge` quedan en rojo.
+
+Con el reto en verde, el verificador mata ocho mutantes en copias temporales:
+sección faltante, fila sin procedencia, cifra sin registro, sin falla del
+modelo, documento vacío, copia de un ejemplo, cambio vacío (un caso con otro
+formato) y `assert True`. El reto de FS9, ya resuelto, entra a la suite
+normal.
+
+`fs12-inicio` coincide con `fs9-final`; `sd-s1` trae plantilla, rúbrica, caso
+Criba y el verificador de estructura y procedencia; `sd-s2` agrega el caso
+RAG, el verificador completo y los mutantes; `fs12-final` deja sólo el reto
+pendiente. La referencia verde vive en `solucion-fs12`, tag
+`fs12-reto-solucion`.
+
+**Pedírselo a un agente:** pide requisitos y números escritos antes del
+diagrama, presupuesto por petición, plan de falla del proveedor, límites de
+tasa, costo mensual estimado y métricas de éxito. Revisa esos seis puntos, la
+procedencia de cada cifra, el aislamiento, las dos compensaciones y que el
+documento no copie un caso. Después corre el verificador.
 
 ## FS9 · AWS para AI Engineers
 
@@ -647,6 +745,11 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `aws-s2` | plan de costos, plantilla no desplegada y verificador completo |
 | `fs9-final` | FS9 completo; sólo falta reparar la política del trabajador y el plan |
 | `fs9-reto-solucion` | política exacta, presupuesto, alarma y nueve mutantes muertos |
+| `fs12-inicio` | mismo commit exacto que `fs9-final`, antes de integrar el reto FS9 |
+| `sd-s1` | plantilla, rúbrica, caso Criba y verificador de estructura y procedencia |
+| `sd-s2` | caso RAG, verificador completo y mutantes |
+| `fs12-final` | módulo completo; sólo falta el documento de diseño del caso 3 |
+| `fs12-reto-solucion` | caso 3 en verde y ocho mutantes muertos, en `solucion-fs12` |
 
 ## API que se enseña / API de legado
 
@@ -698,6 +801,7 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 - `src/criba_intake/data_pipeline/`: capas y SQL versionado de FS8.
 - `data/fs8/raw/`: 24 registros sintéticos y deterministas de FS8.
 - `infra/`: inventario, políticas IAM, plan de costos y plantilla no desplegada de FS9 (**SIMULACIÓN**).
+- `docs/diseno/`: plantilla, rúbrica, dos casos resueltos y el reto de FS12.
 - `data/fs1/`: tres CVs sintéticos y su oro determinista.
 - `data/fs3/evidence.json`: fragmentos sintéticos por hash y campo.
 - `frontend/`: App Router, componentes, cliente API y pruebas Playwright.
