@@ -1,0 +1,158 @@
+{
+  "title": "Inventario de acceso de Criba Intake · FS9",
+  "evidence": "SIMULACIÓN: target es una arquitectura objetivo no desplegada; observed sale del código de fs8-final",
+  "account": "111122223333",
+  "account_note": "Cuenta de ejemplo de la documentación de AWS; no es una cuenta real.",
+  "region": "us-east-1",
+  "observed_from": "fs8-final",
+  "states": {
+    "observed": "Lo que hace hoy el código de FS8 con Docker Compose. No usa ningún servicio ni permiso de AWS.",
+    "target": "Arquitectura objetivo aprobada para AWS. Es un diseño: no está desplegada y el código actual no la usa."
+  },
+  "processes": {
+    "api": {
+      "role": "rol de tarea ECS del API",
+      "policy_file": "infra/api-policy.json",
+      "observed": [
+        {
+          "touches": "disco local",
+          "does": "guarda el PDF en .cache/uploads/ y lo vuelve a leer para extraer",
+          "evidence": ["src/criba_intake/repositories/sqlalchemy.py"]
+        },
+        {
+          "touches": "Postgres",
+          "does": "lee y escribe CVs, candidatos, postulaciones y extracciones",
+          "evidence": ["src/criba_intake/repositories/sqlalchemy.py", "compose.yaml"]
+        },
+        {
+          "touches": "Redis",
+          "does": "reserva el trabajo y encola process_cv con Dramatiq",
+          "evidence": ["src/criba_intake/jobs/broker.py", "src/criba_intake/jobs/dependencies.py", "compose.yaml"]
+        },
+        {
+          "touches": "archivo de secreto",
+          "does": "lee la llave JWT montada por Compose en /run/secrets/jwt_active",
+          "evidence": ["src/criba_intake/core/security.py", "compose.yaml"]
+        },
+        {
+          "touches": "proveedor de modelo",
+          "does": "en modo fake lee respuestas locales; en modo openai llama la API directa con una llave",
+          "evidence": ["src/criba_intake/api/dependencies.py"]
+        }
+      ],
+      "aws_permissions_today": [],
+      "target": [
+        {
+          "action": "s3:PutObject",
+          "resource": "arn:aws:s3:::criba-intake-cvs-111122223333/cvs/*",
+          "reason": "Guarda el PDF subido como objeto en lugar del disco local.",
+          "lesson": "aws-1-3"
+        },
+        {
+          "action": "sqs:SendMessage",
+          "resource": "arn:aws:sqs:us-east-1:111122223333:criba-intake-cvs",
+          "reason": "Envía el cv_id a la cola del trabajador en lugar de Redis.",
+          "lesson": "aws-2-1"
+        },
+        {
+          "action": "secretsmanager:GetSecretValue",
+          "resource": "arn:aws:secretsmanager:us-east-1:111122223333:secret:criba-intake/db-??????",
+          "reason": "Lee en ejecución la credencial rotada de la base, fuera de la imagen.",
+          "lesson": "aws-1-3"
+        },
+        {
+          "action": "secretsmanager:GetSecretValue",
+          "resource": "arn:aws:secretsmanager:us-east-1:111122223333:secret:criba-intake/jwt-??????",
+          "reason": "Lee la llave que firma las sesiones, fuera de la imagen.",
+          "lesson": "aws-1-3"
+        }
+      ]
+    },
+    "worker": {
+      "role": "rol de tarea ECS del trabajador",
+      "policy_file": "infra/worker-policy.json",
+      "observed": [
+        {
+          "touches": "Redis",
+          "does": "consume process_cv con Dramatiq, escribe su latido y actualiza el estado del trabajo",
+          "evidence": ["src/criba_intake/jobs/actors.py", "src/criba_intake/jobs/worker.py"]
+        },
+        {
+          "touches": "proveedor HTTP falso",
+          "does": "envía el cv_id por HTTP a CRIBA_FAKE_PROVIDER_URL y reintenta los 429",
+          "evidence": ["src/criba_intake/jobs/actors.py"]
+        },
+        {
+          "touches": "webhook opcional",
+          "does": "firma job.cv.completed con CRIBA_WEBHOOK_SECRET y lo envía sólo si existe CRIBA_WEBHOOK_URL",
+          "evidence": ["src/criba_intake/jobs/actors.py", "src/criba_intake/jobs/notifications.py"],
+          "in_target": false,
+          "why_not": "La arquitectura objetivo no usa el webhook firmado."
+        }
+      ],
+      "not_observed": [
+        "no lee el PDF",
+        "no consulta Postgres, aunque Compose le pasa CRIBA_DATABASE_URL",
+        "no lee secretos de archivo ni de un gestor de secretos",
+        "no invoca ningún modelo de AWS"
+      ],
+      "aws_permissions_today": [],
+      "target": [
+        {
+          "action": "sqs:ReceiveMessage",
+          "resource": "arn:aws:sqs:us-east-1:111122223333:criba-intake-cvs",
+          "reason": "Recibe el cv_id; el mensaje queda invisible mientras lo procesa.",
+          "lesson": "aws-2-1"
+        },
+        {
+          "action": "sqs:DeleteMessage",
+          "resource": "arn:aws:sqs:us-east-1:111122223333:criba-intake-cvs",
+          "reason": "Borra el mensaje sólo al terminar; sin este permiso el mensaje vuelve a la cola.",
+          "lesson": "aws-2-1"
+        },
+        {
+          "action": "s3:GetObject",
+          "resource": "arn:aws:s3:::criba-intake-cvs-111122223333/cvs/*",
+          "reason": "Lee el PDF que guardó el API.",
+          "lesson": "aws-1-3"
+        },
+        {
+          "action": "bedrock:InvokeModel",
+          "resource": [
+            "arn:aws:bedrock:us-east-1:111122223333:inference-profile/us.anthropic.claude-sonnet-5-5",
+            "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-5-5",
+            "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-sonnet-5-5",
+            "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-sonnet-5-5"
+          ],
+          "reason": "Invoca Claude por el perfil geográfico US con el rol, sin llave de API; el perfil exige permiso sobre el modelo en cada región a la que enruta.",
+          "lesson": "aws-2-2",
+          "profile_note": "En us-east-1 el modelo no se invoca bajo demanda con su ID solo; el perfil US enruta a us-east-1, us-east-2 y us-west-2, y los CVs, datos personales, se quedan en regiones de EE. UU."
+        },
+        {
+          "action": "secretsmanager:GetSecretValue",
+          "resource": "arn:aws:secretsmanager:us-east-1:111122223333:secret:criba-intake/db-??????",
+          "reason": "Lee la credencial de la base para guardar el perfil procesado; no lee la llave de sesiones.",
+          "lesson": "aws-1-3"
+        }
+      ]
+    }
+  },
+  "not_iam": [
+    {
+      "what": "Escribir en RDS: el API guarda CVs y el trabajador guarda el perfil procesado",
+      "why": "Se conectan por la red con la credencial de la base, que cada uno lee de Secrets Manager con su rol de tarea; conectarse no es un permiso IAM."
+    },
+    {
+      "what": "Descargar la imagen de ECR y enviar logs",
+      "why": "Lo hace el rol de ejecución de ECS, el del agente, no el código; queda fuera de esta plantilla mínima."
+    }
+  ],
+  "outside_target": [
+    {
+      "process": "pipeline de datos de FS8",
+      "observed": "lee JSONL locales y escribe Parquet y DuckDB en data/fs8/",
+      "evidence": ["scripts/run_fs8_pipeline.py"],
+      "reason": "Corre local por lotes; la arquitectura objetivo de FS9 no lo incluye."
+    }
+  ]
+}
