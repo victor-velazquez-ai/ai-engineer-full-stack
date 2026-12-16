@@ -408,6 +408,11 @@ def check_frontend() -> None:
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
+    if "--solo-reto" in sys.argv[1:]:
+        # Sólo el reto FS10: corre sin Postgres, sin Node y sin navegador.
+        check_fs10_challenge()
+        print("FS10 RETO: VERDE")
+        return
     check_pins()
     check_frontend_pins()
     check_openapi()
