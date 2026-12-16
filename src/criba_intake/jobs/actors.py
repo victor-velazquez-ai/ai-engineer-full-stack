@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 
 import dramatiq
 import httpx
 from dramatiq.brokers.redis import RedisBroker
 from dramatiq.middleware import CurrentMessage
 from redis.asyncio import Redis
+from redis import Redis as SyncRedis
 
 from criba_intake.jobs.store import RedisJobStore, event_for
 from criba_intake.jobs.notifications import deliver_webhook
@@ -22,6 +24,17 @@ redis_url = os.environ.get("CRIBA_REDIS_URL", "redis://127.0.0.1:56379/0")
 broker = RedisBroker(url=redis_url)
 broker.add_middleware(CurrentMessage())
 dramatiq.set_broker(broker)
+
+
+@dramatiq.actor(queue_name="cvs")
+def container_probe(marker: str = "criba:worker:prueba") -> None:
+    """Trabajo mínimo para comprobar que el proceso consume de Redis."""
+
+    client = SyncRedis.from_url(redis_url)
+    try:
+        client.set(marker, str(time.time()), ex=60)
+    finally:
+        client.close()
 
 
 def _retry_only_rate_limits(retries: int, exception: BaseException) -> bool:

@@ -216,6 +216,13 @@ class KeyRing:
 
 
 def _secret(name: str) -> str:
+    file_name = os.environ.get(f"{name}_FILE", "").strip()
+    if file_name:
+        path = Path(file_name)
+        if path.is_file():
+            file_value = path.read_text(encoding="utf-8").strip()
+            if len(file_value) >= 32:
+                return file_value
     value = os.environ.get(name, "")
     return value if len(value) >= 32 else secrets.token_urlsafe(48)
 

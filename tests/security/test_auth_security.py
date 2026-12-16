@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 
-from criba_intake.core.security import JWT_AUDIENCE, JWT_ISSUER, AuditStore, KeyRing, LoginRateLimiter, get_key_ring, get_login_limiter, user_by_name
+from criba_intake.core.security import JWT_AUDIENCE, JWT_ISSUER, AuditStore, KeyRing, LoginRateLimiter, _secret, get_key_ring, get_login_limiter, user_by_name
 from criba_intake.main import app
 
 pytestmark = pytest.mark.security
@@ -106,3 +106,14 @@ def test_audit_schema_refuses_sensitive_fields() -> None:
     assert event.subject == "sofia"
     with pytest.raises(ValueError):
         audit.record(password="no")
+
+
+def test_secret_file_takes_precedence_and_environment_remains_fallback(tmp_path, monkeypatch) -> None:
+    secret_file = tmp_path / "jwt_active"
+    secret_file.write_text("archivo-" + "a" * 40, encoding="utf-8")
+    monkeypatch.setenv("CRIBA_JWT_SECRET_ACTIVE_FILE", str(secret_file))
+    monkeypatch.setenv("CRIBA_JWT_SECRET_ACTIVE", "entorno-" + "b" * 40)
+    assert _secret("CRIBA_JWT_SECRET_ACTIVE") == "archivo-" + "a" * 40
+
+    monkeypatch.delenv("CRIBA_JWT_SECRET_ACTIVE_FILE")
+    assert _secret("CRIBA_JWT_SECRET_ACTIVE") == "entorno-" + "b" * 40

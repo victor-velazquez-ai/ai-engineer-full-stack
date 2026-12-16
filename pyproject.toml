@@ -38,7 +38,7 @@ build-backend = "hatchling.build"
 packages = ["src/criba_intake"]
 
 [tool.pytest.ini_options]
-addopts = "-ra --basetemp=.pytest_tmp_fs1 -o cache_dir=.pytest_cache_fs1"
+addopts = "-ra --basetemp=.pytest_tmp_fs1 -o cache_dir=.pytest_cache_fs1 -m 'not postgres and not redis and not live and not docker'"
 markers = [
   "challenge: pruebas del reto activo del módulo",
   "fs10_challenge: pruebas que el alumno completa en el reto FS10",
@@ -49,5 +49,6 @@ markers = [
   "redis: pruebas que requieren Redis local de FS5",
   "postgres: pruebas que requieren el Postgres local de FS2",
   "live: pruebas que requieren red y crédito",
+  "docker: pruebas que requieren Docker y Compose",
 ]
 testpaths = ["tests"]
