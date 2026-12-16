@@ -45,6 +45,7 @@ markers = [
   "fs4_challenge: pruebas del conflicto y la descripción de PR de FS4",
   "fs5_challenge: prueba de idempotencia que completa el alumno en FS5",
   "fs11_challenge: reto de aislamiento y autorización de FS11",
+  "fs6_challenge: reto de contenerización del frontend de FS6",
   "security: pruebas de autenticación, autorización y endurecimiento de FS11",
   "redis: pruebas que requieren Redis local de FS5",
   "postgres: pruebas que requieren el Postgres local de FS2",

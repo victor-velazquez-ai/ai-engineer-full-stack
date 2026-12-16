@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ast
 import importlib.metadata
 import io
 import json
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+import yaml
 from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
 from fastapi.testclient import TestClient
@@ -521,6 +523,134 @@ def check_fs11_challenge() -> None:
     print("[ok] FS11: tenant y permiso de escritura fallan cerrados")
 
 
+def _run_fs6_challenge(cwd: Path) -> subprocess.CompletedProcess[str]:
+    environment = dict(os.environ)
+    python_paths = [str(cwd / "src"), str(cwd)]
+    if environment.get("PYTHONPATH"):
+        python_paths.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    return subprocess.run(
+        [
+            PYTHON,
+            "-m",
+            "pytest",
+            "tests/challenge/fs6_reto.py",
+            "-q",
+            "--tb=short",
+            "--color=no",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=cwd,
+        env=environment,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+
+
+def _write_compose(document: dict[str, object], path: Path) -> None:
+    path.write_text(
+        yaml.safe_dump(document, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+
+
+def _apply_fs6_mutation(copy_root: Path, mutation: str) -> None:
+    compose_path = copy_root / "compose.yaml"
+    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    services = compose["services"]
+    if mutation == "servicio-ausente":
+        services.pop("frontend", None)
+    elif mutation == "construccion-falsa":
+        services["frontend"]["build"] = {"context": "./frontend", "dockerfile": "Dockerfile"}
+        (copy_root / "frontend" / "Dockerfile").write_text(
+            "FROM busybox:1.37\nCMD [\"sh\"]\n", encoding="utf-8"
+        )
+    elif mutation == "sin-salud":
+        services["frontend"].pop("healthcheck", None)
+    elif mutation == "sin-dependencia":
+        services["frontend"].pop("depends_on", None)
+    elif mutation == "sin-puerto":
+        services["frontend"].pop("ports", None)
+    elif mutation == "sin-limite":
+        services["frontend"].pop("deploy", None)
+    else:
+        raise AssertionError(f"Mutante FS6 desconocido: {mutation}")
+    _write_compose(compose, compose_path)
+
+
+def check_fs6_challenge() -> None:
+    challenge = ROOT / "tests" / "challenge" / "fs6_reto.py"
+    source = challenge.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    assertions = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    string_literals = {
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+    required_literals = (
+        "compose.yaml",
+        "frontend",
+        "Dockerfile",
+        "healthcheck",
+        "depends_on",
+        "ports",
+        "memory",
+        "standalone",
+    )
+    trivial = any(
+        isinstance(assertion.test, ast.Constant)
+        or (
+            isinstance(assertion.test, ast.Name)
+            and assertion.test.id in {"True", "False", "None"}
+        )
+        for assertion in assertions
+    )
+    literals_present = all(
+        any(required in literal for literal in string_literals)
+        for required in required_literals
+    )
+    forbidden_calls = ("pytest.skip", "pytest.fail")
+    if (
+        len(assertions) < 10
+        or trivial
+        or not literals_present
+        or any(item in source for item in forbidden_calls)
+    ):
+        print("[reto FS6] rojo: verifica construcción, salud, dependencia, puerto, límite y standalone")
+        raise SystemExit(1)
+
+    correct = _run_fs6_challenge(ROOT)
+    if correct.returncode:
+        print(correct.stdout.rstrip())
+        print("[reto FS6] rojo: el frontend del perfil reto todavía no cumple el contrato")
+        raise SystemExit(correct.returncode)
+
+    mutations = (
+        "servicio-ausente",
+        "construccion-falsa",
+        "sin-salud",
+        "sin-dependencia",
+        "sin-puerto",
+        "sin-limite",
+    )
+    for mutation in mutations:
+        with tempfile.TemporaryDirectory(prefix=f"criba-fs6-{mutation}-") as temporary:
+            copy_root = Path(temporary) / "ai-engineer-full-stack"
+            _copy_for_mutation(copy_root)
+            _apply_fs6_mutation(copy_root, mutation)
+            mutated = _run_fs6_challenge(copy_root)
+        if mutated.returncode == 0:
+            raise AssertionError(f"El reto FS6 no detectó el mutante: {mutation}")
+        print(f"[ok] mutante muerto: {mutation} · SIMULACIÓN")
+    print("[ok] FS6: frontend construible, sano, dependiente y acotado")
+
+
 def check_fs4_challenge() -> None:
     markers = ("<<<<<<<", "=======", ">>>>>>>")
     tracked = (ROOT / "src" / "criba_intake" / "review_checks.py").read_text(encoding="utf-8")
@@ -640,9 +770,9 @@ def check_frontend() -> None:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     if "--solo-reto" in sys.argv[1:]:
-        # Sólo el reto activo de FS11: corre sin Postgres, Redis, Node ni navegador.
-        check_fs11_challenge()
-        print("FS11 RETO: VERDE")
+        # Sólo el reto activo de FS6: corre sin Docker, Postgres, Redis, Node ni navegador.
+        check_fs6_challenge()
+        print("FS6 RETO: VERDE")
         return
     check_pins()
     check_frontend_pins()
@@ -657,6 +787,7 @@ def main() -> None:
     check_fs10_challenge()
     check_fs4_challenge()
     check_fs5_challenge()
+    check_fs11_challenge()
     print("FS11 CHECK: VERDE")
 
 
