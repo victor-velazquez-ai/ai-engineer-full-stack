@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import base64
 import ctypes
+from ctypes import wintypes
 import importlib.metadata
 import json
 import os
@@ -50,12 +51,60 @@ class MemoryStatus(ctypes.Structure):
     ]
 
 
+class ProcessEntry(ctypes.Structure):
+    _fields_ = [
+        ("size", wintypes.DWORD),
+        ("usage", wintypes.DWORD),
+        ("process_id", wintypes.DWORD),
+        ("default_heap", ctypes.POINTER(ctypes.c_ulong)),
+        ("module_id", wintypes.DWORD),
+        ("threads", wintypes.DWORD),
+        ("parent_process_id", wintypes.DWORD),
+        ("priority", wintypes.LONG),
+        ("flags", wintypes.DWORD),
+        ("exe_file", wintypes.WCHAR * 260),
+    ]
+
+
 def ram_percent() -> float:
     status = MemoryStatus()
     status.length = ctypes.sizeof(MemoryStatus)
     if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
         raise ctypes.WinError()
     return round((status.total_phys - status.avail_phys) * 100 / status.total_phys, 2)
+
+
+def terminate_windows_tree(root_pid: int) -> None:
+    kernel = ctypes.windll.kernel32
+    snapshot = kernel.CreateToolhelp32Snapshot(0x00000002, 0)
+    if snapshot == ctypes.c_void_p(-1).value:
+        return
+    parents: dict[int, list[int]] = {}
+    entry = ProcessEntry()
+    entry.size = ctypes.sizeof(ProcessEntry)
+    try:
+        found = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while found:
+            parents.setdefault(int(entry.parent_process_id), []).append(int(entry.process_id))
+            found = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel.CloseHandle(snapshot)
+
+    ordered: list[int] = []
+
+    def visit(parent: int) -> None:
+        for child in parents.get(parent, []):
+            visit(child)
+            ordered.append(child)
+
+    visit(root_pid)
+    ordered.append(root_pid)
+    for process_id in ordered:
+        handle = kernel.OpenProcess(0x0001 | 0x00100000, False, process_id)
+        if handle:
+            kernel.TerminateProcess(handle, 1)
+            kernel.WaitForSingleObject(handle, 2000)
+            kernel.CloseHandle(handle)
 
 
 @dataclass(slots=True)
@@ -175,15 +224,7 @@ class Capture:
         for child in reversed(self.children):
             if child.process.poll() is None:
                 if sys.platform == "win32":
-                    try:
-                        subprocess.run(
-                            ["taskkill", "/PID", str(child.process.pid), "/T", "/F"],
-                            capture_output=True,
-                            check=False,
-                            timeout=5,
-                        )
-                    except subprocess.TimeoutExpired:
-                        child.process.kill()
+                    terminate_windows_tree(child.process.pid)
                 else:
                     child.process.terminate()
                 try:
