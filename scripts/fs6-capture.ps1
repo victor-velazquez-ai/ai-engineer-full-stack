@@ -247,7 +247,9 @@ try {
             Invoke-WatchedCommand "docker" @("compose", "exec", "-T", "api", "python", "-m", "alembic", "upgrade", "head") $neutralRoot
             Invoke-WatchedCommand "docker" @("compose", "exec", "-T", "api", "python", "-c", "import asyncio; from criba_intake.persistence.seeds import seed_with_new_session; asyncio.run(seed_with_new_session())") $neutralRoot
             Invoke-WatchedCommand "docker" @("compose", "exec", "-T", "postgres", "psql", "-U", "criba", "-d", "criba", "-Atc", "select count(*) from applications") $neutralRoot
-            Invoke-WatchedCommand "docker" @("compose", "restart", "api") $neutralRoot
+            Invoke-WatchedCommand "docker" @("compose", "exec", "-T", "api", "python", "-c", "from criba_intake.jobs.actors import container_probe; container_probe.send('criba:worker:captura')") $neutralRoot
+            Invoke-WatchedCommand "powershell" @("-NoProfile", "-Command", "for (`$i = 0; `$i -lt 30; `$i++) { `$v = docker compose exec -T redis redis-cli GET criba:worker:captura; if (`$v) { 'trabajo consumido por el worker'; exit 0 }; Start-Sleep -Milliseconds 500 }; exit 1") $neutralRoot
+            Invoke-WatchedCommand "docker" @("compose", "up", "-d", "--no-deps", "--force-recreate", "--wait", "postgres") $neutralRoot
             Invoke-WatchedCommand "docker" @("compose", "exec", "-T", "postgres", "psql", "-U", "criba", "-d", "criba", "-Atc", "select count(*) from applications") $neutralRoot
         }
         "reto" {

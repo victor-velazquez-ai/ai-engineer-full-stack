@@ -41,7 +41,7 @@ def test_stack_real_salud_trabajo_persistencia_y_usuario() -> None:
         _compose("exec", "-T", "api", "python", "-m", "alembic", "upgrade", "head")
         _compose("exec", "-T", "api", "python", "-c", "import asyncio; from criba_intake.persistence.seeds import seed_with_new_session; asyncio.run(seed_with_new_session())")
         before = _compose("exec", "-T", "postgres", "psql", "-U", "criba", "-d", "criba", "-Atc", "select count(*) from applications", capture=True).stdout.strip()
-        _compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "api")
+        _compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "postgres")
         after = _compose("exec", "-T", "postgres", "psql", "-U", "criba", "-d", "criba", "-Atc", "select count(*) from applications", capture=True).stdout.strip()
         assert before == after == "3"
 
