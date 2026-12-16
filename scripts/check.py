@@ -1,4 +1,4 @@
-"""Verificación acumulada FS1–FS8, FS10 y FS11."""
+"""Verificación acumulada FS1–FS9, FS10 y FS11."""
 
 from __future__ import annotations
 
@@ -8,12 +8,14 @@ import importlib.metadata
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
+from decimal import Decimal
 from pathlib import Path
 
 import psycopg
@@ -868,6 +870,424 @@ def check_fs8_challenge() -> None:
     print("[ok] FS8: correo inválido en cuarentena, example.com válido y linaje intacto")
 
 
+# FS9 · AWS sin cuenta: todo es JSON local y biblioteca estándar. Nada aquí llama a AWS.
+FS9_ACCOUNT = "111122223333"  # cuenta de ejemplo de la documentación de AWS
+FS9_REGION = "us-east-1"
+FS9_MODEL_REGIONS = ("us-east-1", "us-east-2", "us-west-2")  # destinos del perfil US de Bedrock
+FS9_PROCESSES = ("api", "worker")
+FS9_LESSONS = frozenset(
+    {"aws-1-1", "aws-1-2", "aws-1-3", "aws-1-4", "aws-2-1", "aws-2-2", "aws-2-3"}
+)
+FS9_STATEMENT_KEYS = frozenset({"Sid", "Effect", "Action", "Resource"})
+FS9_ACTION = re.compile(r"^[a-z0-9-]+:[A-Za-z]+$")
+FS9_IAM_ACTION_IN_TEXT = re.compile(r"\b[a-z0-9-]+:[A-Z][A-Za-z]+\b")
+FS9_DLQ_ARN = f"arn:aws:sqs:{FS9_REGION}:{FS9_ACCOUNT}:criba-intake-cvs-dlq"
+
+
+def fs9_read_json(path: Path) -> object:
+    """Lee JSON con decimales exactos: los precios no pasan por float."""
+    return json.loads(path.read_text(encoding="utf-8"), parse_float=Decimal)
+
+
+def _fs9_list(value: object) -> list[object]:
+    return value if isinstance(value, list) else [value]
+
+
+def _fs9_has_wildcard(value: object) -> bool:
+    return not isinstance(value, str) or "*" in value or "?" in value
+
+
+def fs9_target_resources(item: dict) -> list[str]:
+    """Un permiso objetivo nombra un recurso o una lista (el perfil de Bedrock y sus modelos)."""
+    return [str(resource) for resource in _fs9_list(item.get("resource"))]
+
+
+def fs9_approved_pairs(inventory: dict, process: str) -> set[tuple[str, str]]:
+    return {
+        (item["action"], resource)
+        for item in inventory["processes"][process]["target"]
+        for resource in fs9_target_resources(item)
+    }
+
+
+def _fs9_arn_error(resource: object) -> str | None:
+    """Región y cuenta del ARN; los modelos fundacionales no llevan cuenta."""
+    if not isinstance(resource, str) or not resource.startswith("arn:aws:"):
+        return "recurso sin ARN exacto"
+    parts = resource.split(":", 5)
+    if len(parts) < 6:
+        return "ARN incompleto"
+    service, region, account, name = parts[2], parts[3], parts[4], parts[5]
+    if service == "bedrock" and name.startswith("foundation-model/"):
+        if region not in FS9_MODEL_REGIONS or account != "":
+            return "un modelo fundacional va en una región del perfil US y con la cuenta vacía"
+        return None
+    if region not in {"", FS9_REGION} or account not in {"", FS9_ACCOUNT}:
+        return f"el ARN sale de {FS9_REGION} o de la cuenta de ejemplo"
+    if service == "secretsmanager" and not name.endswith("-??????"):
+        return "un secreto se nombra con -?????? por su sufijo aleatorio, no con -* ni con el sufijo fijo"
+    return None
+
+
+def fs9_policy_pairs(policy: dict) -> set[tuple[str, str]]:
+    return {
+        (str(action), str(resource))
+        for statement in policy.get("Statement", [])
+        if isinstance(statement, dict)
+        for action in _fs9_list(statement.get("Action", []))
+        for resource in _fs9_list(statement.get("Resource", []))
+    }
+
+
+def fs9_policy_errors(policy: object, approved: set[tuple[str, str]], label: str) -> list[str]:
+    """Compara el conjunto exacto acción/recurso contra el inventario aprobado."""
+    if not isinstance(policy, dict):
+        return [f"{label}: no es un objeto JSON"]
+    errors: list[str] = []
+    if policy.get("Version") != "2012-10-17":
+        errors.append(f"{label}: Version debe ser 2012-10-17")
+    statements = policy.get("Statement")
+    if not isinstance(statements, list) or not statements:
+        return [*errors, f"{label}: Statement debe ser una lista con permisos"]
+    for index, statement in enumerate(statements, start=1):
+        if not isinstance(statement, dict):
+            errors.append(f"{label}: la declaración {index} no es un objeto")
+            continue
+        extra_keys = sorted(set(statement) - FS9_STATEMENT_KEYS)
+        if extra_keys:
+            errors.append(
+                f"{label}: la declaración {index} usa {', '.join(extra_keys)}; "
+                "sólo se aceptan Sid, Effect, Action y Resource"
+            )
+        if statement.get("Effect") != "Allow":
+            errors.append(f"{label}: la declaración {index} no es Allow")
+        if "Action" not in statement or "Resource" not in statement:
+            errors.append(f"{label}: la declaración {index} necesita Action y Resource")
+            continue
+        for action in _fs9_list(statement["Action"]):
+            if _fs9_has_wildcard(action):
+                errors.append(f"{label}: comodín en acción: {action}")
+        for resource in _fs9_list(statement["Resource"]):
+            if resource == "*":
+                errors.append(f"{label}: comodín en recurso: *")
+    pairs = fs9_policy_pairs(policy)
+    approved_actions = {action for action, _ in approved}
+    missing = sorted(approved - pairs)
+    missing_actions = {action for action, _ in missing}
+    for action, resource in sorted(pairs - approved):
+        if _fs9_has_wildcard(action) or resource == "*":
+            continue
+        if action not in approved_actions:
+            errors.append(f"{label}: acción de más: {action} sobre {resource}")
+        elif action in missing_actions:
+            errors.append(f"{label}: acción correcta sobre recurso incorrecto: {action} sobre {resource}")
+        else:
+            errors.append(f"{label}: recurso de más: {action} sobre {resource}")
+    for action, resource in missing:
+        errors.append(f"{label}: falta permiso necesario: {action} sobre {resource}")
+    return errors
+
+
+def _fs9_one_sentence(text: object) -> bool:
+    if not isinstance(text, str) or not text.strip().endswith("."):
+        return False
+    return len(re.findall(r"[.!?](?:\s|$)", text.strip())) == 1
+
+
+def fs9_inventory_errors(inventory: object, root: Path | None = None) -> list[str]:
+    """El inventario separa lo observado hoy del objetivo; nunca inventa un permiso usado."""
+    label = "access-inventory.json"
+    if not isinstance(inventory, dict):
+        return [f"{label}: no es un objeto JSON"]
+    errors: list[str] = []
+    if inventory.get("account") != FS9_ACCOUNT:
+        errors.append(f"{label}: la cuenta debe ser la de ejemplo {FS9_ACCOUNT}")
+    if "ejemplo" not in str(inventory.get("account_note", "")).lower():
+        errors.append(f"{label}: account_note debe decir que la cuenta es de ejemplo")
+    if inventory.get("region") != FS9_REGION:
+        errors.append(f"{label}: la región debe ser {FS9_REGION}")
+    if "SIMULACIÓN" not in str(inventory.get("evidence", "")):
+        errors.append(f"{label}: falta el rótulo SIMULACIÓN")
+    processes = inventory.get("processes")
+    if not isinstance(processes, dict) or set(processes) != set(FS9_PROCESSES):
+        return [*errors, f"{label}: los procesos deben ser exactamente api y worker"]
+    for name in FS9_PROCESSES:
+        process = processes[name]
+        where = f"{label}: {name}"
+        if process.get("policy_file") != f"infra/{name}-policy.json":
+            errors.append(f"{where}: policy_file debe ser infra/{name}-policy.json")
+        observed = process.get("observed")
+        if not isinstance(observed, list) or not observed:
+            errors.append(f"{where}: falta observed")
+            observed = []
+        for item in observed:
+            if not isinstance(item, dict) or "action" in item or FS9_IAM_ACTION_IN_TEXT.search(
+                json.dumps(item, ensure_ascii=False)
+            ):
+                errors.append(f"{where}: observed no puede declarar permisos de AWS: {item}")
+                continue
+            for evidence in _fs9_list(item.get("evidence", [])):
+                if root is not None and not (root / str(evidence)).is_file():
+                    errors.append(f"{where}: evidencia inexistente: {evidence}")
+        if process.get("aws_permissions_today") != []:
+            errors.append(f"{where}: el código de FS8 no usa permisos de AWS; aws_permissions_today debe ser []")
+        target = process.get("target")
+        if not isinstance(target, list) or not target:
+            errors.append(f"{where}: falta target")
+            continue
+        seen: set[tuple[object, object]] = set()
+        for item in target:
+            if not isinstance(item, dict):
+                errors.append(f"{where}: cada permiso objetivo debe ser un objeto")
+                continue
+            action = item.get("action")
+            if not isinstance(action, str) or not FS9_ACTION.fullmatch(action):
+                errors.append(f"{where}: acción inválida o con comodín: {action}")
+            resources = _fs9_list(item.get("resource"))
+            if not resources:
+                errors.append(f"{where}: {action} necesita al menos un recurso")
+            for resource in resources:
+                if (action, str(resource)) in seen:
+                    errors.append(f"{where}: permiso repetido: {action} sobre {resource}")
+                seen.add((action, str(resource)))
+                problem = _fs9_arn_error(resource)
+                if problem:
+                    errors.append(f"{where}: {problem}: {resource}")
+            if not _fs9_one_sentence(item.get("reason")):
+                errors.append(f"{where}: {action} necesita una razón de una frase")
+            if item.get("lesson") not in FS9_LESSONS:
+                errors.append(f"{where}: {action} debe citar una lección aws-1-x o aws-2-x")
+    return errors
+
+
+def _fs9_documents(root: Path, names: tuple[str, ...]) -> tuple[dict[str, object], list[str]]:
+    documents: dict[str, object] = {}
+    errors: list[str] = []
+    for name in names:
+        path = root / "infra" / name
+        try:
+            documents[name] = fs9_read_json(path)
+        except FileNotFoundError:
+            errors.append(f"falta infra/{name}")
+        except json.JSONDecodeError as exc:
+            errors.append(f"{name}: JSON inválido: {exc}")
+    return documents, errors
+
+
+def fs9_errors(root: Path) -> list[str]:
+    """Todo el verificador FS9 sobre una raíz: la real o una copia mutante."""
+    documents, errors = _fs9_documents(
+        root, ("access-inventory.json", "api-policy.json", "worker-policy.json")
+    )
+    if errors:
+        return errors
+    inventory = documents["access-inventory.json"]
+    errors = fs9_inventory_errors(inventory, root)
+    if errors:
+        return errors  # sin inventario aprobado no hay contra qué comparar
+    for process in FS9_PROCESSES:
+        name = f"{process}-policy.json"
+        errors += fs9_policy_errors(documents[name], fs9_approved_pairs(inventory, process), name)
+    return errors
+
+
+def _fs9_report(root: Path) -> None:
+    inventory = fs9_read_json(root / "infra" / "access-inventory.json")
+    counts = ", ".join(
+        f"{process} {len(inventory['processes'][process]['target'])}" for process in FS9_PROCESSES
+    )
+    print(f"[ok] inventario aprobado: permisos objetivo {counts}; observed sin AWS")
+    for process in FS9_PROCESSES:
+        print(f"[ok] {process}-policy.json: conjunto exacto acción/recurso, sin comodines")
+
+
+def _run_fs9_challenge(cwd: Path) -> subprocess.CompletedProcess[str]:
+    environment = dict(os.environ)
+    python_paths = [str(cwd / "src"), str(cwd)]
+    if environment.get("PYTHONPATH"):
+        python_paths.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    return subprocess.run(
+        [
+            PYTHON,
+            "-m",
+            "pytest",
+            "tests/challenge/test_fs9_challenge.py",
+            "-q",
+            "--tb=short",
+            "--color=no",
+            "-p",
+            "no:cacheprovider",
+            "-o",
+            "addopts=",
+            "--noconftest",
+        ],
+        cwd=cwd,
+        env=environment,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+
+
+def _fs9_challenge_is_substantive(cwd: Path) -> bool:
+    source = (cwd / "tests" / "challenge" / "test_fs9_challenge.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    assertions = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    trivial = any(
+        isinstance(assertion.test, ast.Constant)
+        or (
+            isinstance(assertion.test, ast.Name)
+            and assertion.test.id in {"True", "False", "None"}
+        )
+        for assertion in assertions
+    )
+    required = (
+        "worker-policy.json",
+        "access-inventory.json",
+        "sqs:DeleteMessage",
+    )
+    forbidden = ("pytest.skip", "pytest.xfail")
+    return (
+        len(assertions) >= 6
+        and not trivial
+        and all(item in source for item in required)
+        and not any(item in source for item in forbidden)
+    )
+
+
+def _fs9_rewrite_json(path: Path, change) -> None:
+    document = json.loads(path.read_text(encoding="utf-8"))
+    change(document)
+    path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _fs9_statement_with(policy: dict, action: str) -> dict:
+    for statement in policy["Statement"]:
+        if action in _fs9_list(statement.get("Action")):
+            return statement
+    raise AssertionError(f"Mutante FS9 no aplicable: falta {action}")
+
+
+def _apply_fs9_mutation(copy_root: Path, mutation: str) -> None:
+    worker = copy_root / "infra" / "worker-policy.json"
+
+    def wildcard_action(policy: dict) -> None:
+        _fs9_statement_with(policy, "sqs:ReceiveMessage")["Action"] = "*"
+
+    def extra_action(policy: dict) -> None:
+        statement = _fs9_statement_with(policy, "s3:GetObject")
+        statement["Action"] = [*_fs9_list(statement["Action"]), "s3:DeleteObject"]
+
+    def extra_resource(policy: dict) -> None:
+        statement = _fs9_statement_with(policy, "sqs:ReceiveMessage")
+        statement["Resource"] = [*_fs9_list(statement["Resource"]), FS9_DLQ_ARN]
+
+    def missing_permission(policy: dict) -> None:
+        statement = _fs9_statement_with(policy, "sqs:DeleteMessage")
+        statement["Action"] = [
+            action for action in _fs9_list(statement["Action"]) if action != "sqs:DeleteMessage"
+        ]
+
+    def wrong_resource(policy: dict) -> None:
+        statement = _fs9_statement_with(policy, "s3:GetObject")
+        objects = str(_fs9_list(statement["Resource"])[0])
+        statement["Resource"] = objects.split("/", 1)[0]  # el bucket, no sus objetos
+
+    policy_mutations = {
+        "accion-comodin": wildcard_action,
+        "accion-adicional": extra_action,
+        "recurso-adicional": extra_resource,
+        "permiso-ausente": missing_permission,
+        "recurso-incorrecto": wrong_resource,
+    }
+    if mutation in policy_mutations:
+        _fs9_rewrite_json(worker, policy_mutations[mutation])
+        return
+    if mutation == "assert-true":
+        challenge = copy_root / "tests" / "challenge" / "test_fs9_challenge.py"
+        challenge.write_text("def test_vacio():\n    assert True\n", encoding="utf-8")
+        return
+    raise AssertionError(f"Mutante FS9 desconocido: {mutation}")
+
+
+FS9_MUTATIONS = (
+    "accion-comodin",
+    "accion-adicional",
+    "recurso-adicional",
+    "permiso-ausente",
+    "recurso-incorrecto",
+    "assert-true",
+)
+
+
+def _fs9_inventory_unchanged() -> bool | None:
+    """El reto no se resuelve editando el inventario aprobado. None si falta el tag."""
+    tag = subprocess.run(
+        ["git", "rev-parse", "-q", "--verify", "fs9-final^{commit}"],
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+    )
+    if tag.returncode:
+        return None
+    diff = subprocess.run(
+        ["git", "diff", "--quiet", "fs9-final", "--", "infra/access-inventory.json"],
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+    )
+    return diff.returncode == 0
+
+
+def check_fs9_challenge() -> None:
+    if not _fs9_challenge_is_substantive(ROOT):
+        print("[reto FS9] rojo: la prueba del reto debe comparar política, inventario, plan y plantilla")
+        raise SystemExit(1)
+    errors = fs9_errors(ROOT)
+    if errors:
+        for error in errors:
+            print(f"[rojo] {error}")
+        print("[reto FS9] rojo: repara la política mínima del trabajador y el plan de costos")
+        raise SystemExit(1)
+    _fs9_report(ROOT)
+
+    unchanged = _fs9_inventory_unchanged()
+    if unchanged is False:
+        print("[reto FS9] rojo: el inventario aprobado no se edita; corrige la política y el plan")
+        raise SystemExit(1)
+    if unchanged is None:
+        print("[aviso] sin tag fs9-final: no comparo el inventario con el aprobado")
+
+    correct = _run_fs9_challenge(ROOT)
+    if correct.returncode:
+        print(correct.stdout.rstrip())
+        print("[reto FS9] rojo: las pruebas del reto siguen en rojo")
+        raise SystemExit(correct.returncode)
+    print("[ok] pruebas del reto FS9 en verde")
+
+    for mutation in FS9_MUTATIONS:
+        with tempfile.TemporaryDirectory(prefix=f"criba-fs9-{mutation}-") as temporary:
+            copy_root = Path(temporary) / "ai-engineer-full-stack"
+            _copy_for_mutation(copy_root)
+            _apply_fs9_mutation(copy_root, mutation)
+            if mutation == "assert-true":
+                by_verifier = by_tests = not _fs9_challenge_is_substantive(copy_root)
+            else:
+                by_verifier = bool(fs9_errors(copy_root))
+                by_tests = _run_fs9_challenge(copy_root).returncode != 0
+        if not (by_verifier and by_tests):
+            raise AssertionError(
+                f"El reto FS9 no detectó el mutante: {mutation} "
+                f"(verificador={by_verifier}, pruebas={by_tests})"
+            )
+        print(f"[ok] mutante muerto: {mutation} · SIMULACIÓN")
+    print("[ok] FS9: políticas exactas contra el inventario aprobado, sin comodines")
+
+
 def check_fs6_challenge() -> None:
     challenge = ROOT / "tests" / "challenge" / "fs6_reto.py"
     source = challenge.read_text(encoding="utf-8")
@@ -1055,9 +1475,9 @@ def check_frontend() -> None:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     if "--solo-reto" in sys.argv[1:]:
-        # Sólo FS8: corre sin DuckDB, Docker, Postgres, Redis, Node ni red.
-        check_fs8_challenge()
-        print("FS8 RETO: VERDE")
+        # Sólo FS9: JSON y biblioteca estándar; sin AWS, red, Docker, DuckDB ni servicios.
+        check_fs9_challenge()
+        print("FS9 RETO: VERDE")
         return
     check_pins()
     check_frontend_pins()
