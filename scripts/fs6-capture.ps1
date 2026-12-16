@@ -202,7 +202,7 @@ Set-Content -Path (Join-Path $outputRoot "stderr.txt") -Value "" -Encoding UTF8
 
 $env:COMPOSE_PROJECT_NAME = "criba"
 $env:PYTHONPATH = "$neutralRoot\src;$neutralRoot;C:\curso-dk\_deps"
-$env:PYTEST_ADDOPTS = '-p no:cacheprovider --basetemp=C:\curso-dk\_pytest'
+$env:PYTEST_ADDOPTS = '-p no:cacheprovider --basetemp=C:\curso-dk\_pytest-capturas'
 Remove-Item Env:UV_PYTHON -ErrorAction SilentlyContinue
 
 try {
