@@ -174,11 +174,26 @@ function Remove-PrivatePaths([string]$Path) {
 }
 
 function Assert-ContainerOwnership([string]$Name) {
-    $project = (& docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' $Name 2>$null)
-    if ($LASTEXITCODE -ne 0) {
+    # Windows PowerShell 5.1 quita las comillas internas de los argumentos nativos:
+    # se leen las etiquetas como JSON, sin comillas dentro de la plantilla.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $raw = (& docker inspect --format "{{json .Config.Labels}}" $Name 2>$null | Out-String).Trim()
+        $found = ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+    if (-not $found) {
         return
     }
-    $owner = ($project | Out-String).Trim()
+    $owner = ""
+    if ($raw -and $raw -ne "null") {
+        $property = ($raw | ConvertFrom-Json).PSObject.Properties["com.docker.compose.project"]
+        if ($property) {
+            $owner = [string]$property.Value
+        }
+    }
     if ($owner -and $owner -ne "criba") {
         throw "El contenedor $Name pertenece al proyecto Compose '$owner'. No se tocó. El lead debe ejecutar: docker compose -p $owner down"
     }
