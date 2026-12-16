@@ -1,0 +1,10 @@
+node_modules
+.next
+playwright-report
+test-results
+*.tsbuildinfo
+.env
+.env.*
+!.env.local.example
+Dockerfile*
+!Dockerfile

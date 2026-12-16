@@ -72,6 +72,14 @@ def test_red_volumen_secreto_y_latido_del_worker() -> None:
     assert "/health" not in health
 
 
-def test_perfil_del_reto_existe_pero_sigue_incompleto() -> None:
+def test_perfil_del_reto_construye_frontend_acotado() -> None:
     assert SERVICES["frontend"]["profiles"] == ["reto"]
-    assert "build" not in SERVICES["frontend"]
+    assert SERVICES["frontend"]["build"] == {
+        "context": "./frontend",
+        "dockerfile": "Dockerfile",
+    }
+    assert SERVICES["frontend"]["ports"] == ["127.0.0.1:3000:3000"]
+    assert SERVICES["frontend"]["depends_on"]["api"] == {
+        "condition": "service_healthy"
+    }
+    assert SERVICES["frontend"]["deploy"]["resources"]["limits"]["memory"] == "256M"
