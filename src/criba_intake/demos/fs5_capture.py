@@ -503,12 +503,21 @@ def scenario_retry(capture: Capture) -> None:
         DramatiqBatchBroker().enqueue(job_id, ["job-042", "job-043"], "meridian-logistics")
         job = _wait_job(capture, job_id, timeout=30)
         events = asyncio.run(_events(job_id))
+        job_042_events = [event for event in events if event["cv_id"] == "job-042"]
+        observed_waits: list[float] = []
         for event in events:
             if event["cv_id"] == "job-043":
                 capture.emit("job-043 -> 200 -> completed mientras job-042 espera")
             elif event["event"] == "retry-scheduled":
+                index = job_042_events.index(event)
+                next_attempt = job_042_events[index + 1]
+                observed = (
+                    datetime.fromisoformat(str(next_attempt["at"]))
+                    - datetime.fromisoformat(str(event["at"]))
+                ).total_seconds()
+                observed_waits.append(round(observed, 3))
                 capture.emit(
-                    f"job-042 -> 429 Retry-After: 1 s · intento {event['attempt']} · espera real {event['wait_ms'] / 1000:.1f} s · SIMULACIÓN"
+                    f"job-042 -> 429 intento {event['attempt']} · programada {event['wait_ms'] / 1000:.1f} s · observada {observed:.3f} s · SIMULACIÓN"
                 )
             elif event["event"] == "dead-lettered":
                 capture.emit("job-042 -> 429 intento 3 -> cola de fallidos · SIMULACIÓN")
@@ -520,6 +529,7 @@ def scenario_retry(capture: Capture) -> None:
         capture.key_values = {
             "job042Responses": state.calls.get("job-042", 0),
             "waitMs": [event["wait_ms"] for event in events if event["wait_ms"]],
+            "observedWaitSeconds": observed_waits,
             "job043Completed": state.calls.get("job-043", 0) == 1,
             "deadLetter": job.failed,
         }
