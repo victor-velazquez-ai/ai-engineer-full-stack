@@ -3,13 +3,16 @@ from __future__ import annotations
 import itertools
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from criba_intake.api.errors import install_error_handlers
 from criba_intake.api.routes_cvs import router as cvs_router
 from criba_intake.api.routes_health import router as health_router
+from criba_intake.api.routes_panel import router as panel_router
 from criba_intake.api.routes_vacantes import router as vacancies_router
+from criba_intake.core.config import Settings
 
 
 _request_numbers = itertools.count(1)
@@ -44,10 +47,19 @@ def create_app() -> FastAPI:
     )
 
     app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(Settings.from_env().cors_origins),
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["X-Request-ID"],
+    )
     install_error_handlers(app)
     app.include_router(health_router)
     app.include_router(cvs_router)
     app.include_router(vacancies_router)
+    app.include_router(panel_router)
     return app
 
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -75,3 +75,56 @@ class ErrorResponse(StrictModel):
     code: str
     message: str
     request_id: str
+
+
+class FieldCorrection(StrictModel):
+    value: Any
+
+
+class FieldEvidence(StrictModel):
+    fragment: str
+    filename: str
+    label: Literal["CV sintético"] = "CV sintético"
+
+
+class PanelVacancy(StrictModel):
+    id: str
+    title: str
+
+
+class PanelCandidate(StrictModel):
+    id: str
+    full_name: str
+
+
+class PanelCV(StrictModel):
+    id: str
+    filename: str
+    sha256: str
+    status: Literal["new", "extracted"]
+
+
+class PanelExtraction(StrictModel):
+    id: str
+    provider: Literal["fake", "openai"]
+    model: str
+    profile: CandidateProfile
+    original_profile: CandidateProfile
+    evidence: dict[str, FieldEvidence]
+
+
+class PanelFeedback(StrictModel):
+    verdict: Literal["accepted", "corrected", "rejected"]
+    reviewer_username: str
+    corrected_profile: CandidateProfile | None
+    reviewed_at: datetime
+
+
+class PanelApplicationRead(StrictModel):
+    id: str
+    stage: Literal["new"]
+    vacancy: PanelVacancy
+    candidate: PanelCandidate
+    cv: PanelCV
+    extraction: PanelExtraction
+    feedback: PanelFeedback | None

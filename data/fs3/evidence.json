@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "label": "CV sintético · caso ficticio",
+  "documents": {
+    "01d23a7083a6f8f0aade4e346456fb501c0c1a86e8ba56297164921884d77333": {
+      "full_name": "Diana Ortiz",
+      "email": "diana.ortiz@example.com",
+      "phone": "+1-202-555-0101",
+      "location": "Austin, TX",
+      "current_title": "Operations Analyst",
+      "years_experience": "5 años de experiencia",
+      "skills": "Python · SQL · FastAPI"
+    },
+    "ea91d914c13fd8233217674cc53a50ccefc00f2619b4689673d85516dccf269e": {
+      "full_name": "Maya Chen",
+      "email": "maya.chen@example.com",
+      "phone": "+1-202-555-0102",
+      "location": "Dallas, TX",
+      "current_title": "Backend Engineer",
+      "years_experience": "4 años de experiencia",
+      "skills": "Python · FastAPI · PostgreSQL"
+    },
+    "92d455a8f30cab116c9361cc389d2886567b14091dec2e75d94b528b077bd855": {
+      "full_name": "Omar Haddad",
+      "email": "omar.haddad@example.com",
+      "phone": "+1-202-555-0103",
+      "location": "Boston, MA",
+      "current_title": "Clinical Data Engineer",
+      "years_experience": "6 años de experiencia",
+      "skills": "Python · SQL · HL7"
+    }
+  }
+}

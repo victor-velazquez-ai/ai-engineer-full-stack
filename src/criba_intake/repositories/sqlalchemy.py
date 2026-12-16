@@ -1,15 +1,36 @@
 from __future__ import annotations
 
 import hashlib
+import json
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from criba_intake.core.config import REPO_ROOT
-from criba_intake.domain.models import CVRead, CandidateProfile, CandidateRead, ExtractionRead
-from criba_intake.persistence.models import Application, CV, Candidate, Extraction, Vacancy
+from criba_intake.domain.models import (
+    CVRead,
+    CandidateProfile,
+    CandidateRead,
+    ExtractionRead,
+    FieldEvidence,
+    PanelApplicationRead,
+    PanelCV,
+    PanelCandidate,
+    PanelExtraction,
+    PanelFeedback,
+    PanelVacancy,
+)
+from criba_intake.persistence.models import (
+    Application,
+    CV,
+    Candidate,
+    Extraction,
+    ExtractionFeedback,
+    Vacancy,
+)
 
 
 class SQLAlchemyRepository:
@@ -195,4 +216,140 @@ class SQLAlchemyRepository:
         )
         await self._end_read()
         return total or Decimal("0.00000000")
+
+    @staticmethod
+    def _evidence(sha256: str, filename: str) -> dict[str, FieldEvidence]:
+        payload = json.loads(
+            (REPO_ROOT / "data" / "fs3" / "evidence.json").read_text(encoding="utf-8")
+        )
+        return {
+            field: FieldEvidence(fragment=fragment, filename=filename)
+            for field, fragment in payload["documents"].get(sha256, {}).items()
+        }
+
+    async def list_panel_applications(self, tenant_id: str) -> list[PanelApplicationRead]:
+        statement = (
+            select(Application, Candidate, Vacancy, CV, Extraction, ExtractionFeedback)
+            .join(
+                Candidate,
+                and_(
+                    Candidate.id == Application.candidate_id,
+                    Candidate.tenant_id == Application.tenant_id,
+                ),
+            )
+            .join(
+                Vacancy,
+                and_(
+                    Vacancy.id == Application.vacancy_id,
+                    Vacancy.tenant_id == Application.tenant_id,
+                ),
+            )
+            .join(
+                CV,
+                and_(
+                    CV.vacancy_id == Application.vacancy_id,
+                    CV.tenant_id == Application.tenant_id,
+                ),
+            )
+            .join(Extraction, Extraction.cv_id == CV.id)
+            .outerjoin(ExtractionFeedback, ExtractionFeedback.extraction_id == Extraction.id)
+            .where(
+                Application.tenant_id == tenant_id,
+                Extraction.profile["full_name"].astext == Candidate.full_name,
+            )
+            .order_by(Candidate.full_name)
+        )
+        rows = (await self.session.execute(statement)).all()
+        await self._end_read()
+        results: list[PanelApplicationRead] = []
+        for application, candidate, vacancy, cv, extraction, feedback in rows:
+            original = CandidateProfile.model_validate(extraction.profile)
+            effective = CandidateProfile.model_validate(
+                feedback.corrected_profile
+                if feedback is not None and feedback.corrected_profile is not None
+                else extraction.profile
+            )
+            results.append(
+                PanelApplicationRead(
+                    id=application.id,
+                    stage=application.stage,
+                    vacancy=PanelVacancy(id=vacancy.id, title=vacancy.title),
+                    candidate=PanelCandidate(id=candidate.id, full_name=effective.full_name),
+                    cv=PanelCV(
+                        id=cv.id,
+                        filename=cv.filename,
+                        sha256=cv.sha256,
+                        status=cv.status,
+                    ),
+                    extraction=PanelExtraction(
+                        id=extraction.id,
+                        provider=extraction.provider,
+                        model=extraction.model,
+                        profile=effective,
+                        original_profile=original,
+                        evidence=self._evidence(cv.sha256, cv.filename),
+                    ),
+                    feedback=None
+                    if feedback is None
+                    else PanelFeedback(
+                        verdict=feedback.verdict,
+                        reviewer_username=feedback.reviewer_username,
+                        corrected_profile=feedback.corrected_profile,
+                        reviewed_at=feedback.created_at,
+                    ),
+                )
+            )
+        return results
+
+    async def correct_extraction_field(
+        self,
+        extraction_id: str,
+        tenant_id: str,
+        reviewer_username: str,
+        field: str,
+        value: object,
+    ) -> CandidateProfile | None:
+        extraction = await self.session.scalar(
+            select(Extraction).where(
+                Extraction.id == extraction_id,
+                Extraction.tenant_id == tenant_id,
+            )
+        )
+        if extraction is None:
+            await self._end_read()
+            return None
+        feedback = await self.session.scalar(
+            select(ExtractionFeedback).where(
+                ExtractionFeedback.extraction_id == extraction_id,
+                ExtractionFeedback.tenant_id == tenant_id,
+            )
+        )
+        source = (
+            feedback.corrected_profile
+            if feedback is not None and feedback.corrected_profile is not None
+            else extraction.profile
+        )
+        corrected = CandidateProfile.model_validate(dict(source) | {field: value})
+        await self._end_read()
+        now = datetime.now(UTC)
+        async with self.session.begin():
+            if feedback is None:
+                self.session.add(
+                    ExtractionFeedback(
+                        id=f"feedback-{extraction_id}",
+                        tenant_id=tenant_id,
+                        extraction_id=extraction_id,
+                        reviewer_username=reviewer_username,
+                        verdict="corrected",
+                        corrected_profile=corrected.model_dump(),
+                        note="Corrección del panel FS3 · caso ficticio.",
+                        created_at=now,
+                    )
+                )
+            else:
+                feedback.reviewer_username = reviewer_username
+                feedback.verdict = "corrected"
+                feedback.corrected_profile = corrected.model_dump()
+                feedback.created_at = now
+        return corrected
 

@@ -30,6 +30,10 @@ class Settings:
     cost_limit_usd: Decimal = Decimal("1.50")
     data_dir: Path = REPO_ROOT / "data" / "fs1"
     ledger_path: Path = REPO_ROOT / "local" / "cost-ledger.jsonl"
+    cors_origins: tuple[str, ...] = (
+        "http://127.0.0.1:3000",
+        "http://localhost:3000",
+    )
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -45,6 +49,14 @@ class Settings:
             data_dir=Path(configuration.get("CRIBA_DATA_DIR", str(REPO_ROOT / "data" / "fs1"))),
             ledger_path=Path(
                 configuration.get("CRIBA_LEDGER_PATH", str(REPO_ROOT / "local" / "cost-ledger.jsonl"))
+            ),
+            cors_origins=tuple(
+                origin.strip()
+                for origin in configuration.get(
+                    "CRIBA_CORS_ORIGINS",
+                    "http://127.0.0.1:3000,http://localhost:3000",
+                ).split(",")
+                if origin.strip()
             ),
         )
 
