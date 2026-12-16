@@ -1,0 +1,193 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Criba Intake FS9: plantilla mínima no desplegada de la arquitectura objetivo (cuenta de ejemplo 111122223333, us-east-1). Sólo roles, cola con cola de fallidos, bucket, alarma y presupuesto.",
+  "Resources": {
+    "CvBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "BucketName": "criba-intake-cvs-111122223333",
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {"ServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}
+          ]
+        }
+      }
+    },
+    "JobsDeadLetterQueue": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": "criba-intake-cvs-dlq",
+        "MessageRetentionPeriod": 1209600
+      }
+    },
+    "JobsQueue": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": "criba-intake-cvs",
+        "VisibilityTimeout": 120,
+        "RedrivePolicy": {
+          "deadLetterTargetArn": {"Fn::GetAtt": ["JobsDeadLetterQueue", "Arn"]},
+          "maxReceiveCount": 3
+        }
+      }
+    },
+    "ApiTaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "criba-intake-api-task",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {"Service": "ecs-tasks.amazonaws.com"},
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "criba-intake-api",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "GuardaCvs",
+                  "Effect": "Allow",
+                  "Action": "s3:PutObject",
+                  "Resource": "arn:aws:s3:::criba-intake-cvs-111122223333/cvs/*"
+                },
+                {
+                  "Sid": "EncolaTrabajos",
+                  "Effect": "Allow",
+                  "Action": "sqs:SendMessage",
+                  "Resource": "arn:aws:sqs:us-east-1:111122223333:criba-intake-cvs"
+                },
+                {
+                  "Sid": "LeeSecretos",
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": [
+                    "arn:aws:secretsmanager:us-east-1:111122223333:secret:criba-intake/db-??????",
+                    "arn:aws:secretsmanager:us-east-1:111122223333:secret:criba-intake/jwt-??????"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "WorkerTaskRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "criba-intake-worker-task",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {"Service": "ecs-tasks.amazonaws.com"},
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "criba-intake-worker",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "RecibeYBorraTrabajos",
+                  "Effect": "Allow",
+                  "Action": [
+                    "sqs:ReceiveMessage",
+                    "sqs:DeleteMessage"
+                  ],
+                  "Resource": "arn:aws:sqs:us-east-1:111122223333:criba-intake-cvs"
+                },
+                {
+                  "Sid": "LeeCvs",
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": "arn:aws:s3:::criba-intake-cvs-111122223333/cvs/*"
+                },
+                {
+                  "Sid": "InvocaModelo",
+                  "Effect": "Allow",
+                  "Action": "bedrock:InvokeModel",
+                  "Resource": [
+                    "arn:aws:bedrock:us-east-1:111122223333:inference-profile/us.anthropic.claude-sonnet-5-5",
+                    "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-5-5",
+                    "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-sonnet-5-5",
+                    "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-sonnet-5-5"
+                  ]
+                },
+                {
+                  "Sid": "LeeCredencialDeLaBase",
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": "arn:aws:secretsmanager:us-east-1:111122223333:secret:criba-intake/db-??????"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "DeadLetterAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": "criba-intake-dlq-con-mensajes",
+        "AlarmDescription": "Hay CVs en la cola de fallidos: investigar antes de redirigirlos.",
+        "Namespace": "AWS/SQS",
+        "MetricName": "ApproximateNumberOfMessagesVisible",
+        "Dimensions": [{"Name": "QueueName", "Value": "criba-intake-cvs-dlq"}],
+        "Statistic": "Maximum",
+        "Period": 300,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "MonthlyBudget": {
+      "Type": "AWS::Budgets::Budget",
+      "Properties": {
+        "Budget": {
+          "BudgetName": "criba-intake-mensual",
+          "BudgetType": "COST",
+          "TimeUnit": "MONTHLY",
+          "BudgetLimit": {"Amount": 130, "Unit": "USD"}
+        },
+        "NotificationsWithSubscribers": [
+          {
+            "Notification": {
+              "NotificationType": "ACTUAL",
+              "ComparisonOperator": "GREATER_THAN",
+              "Threshold": 80,
+              "ThresholdType": "PERCENTAGE"
+            },
+            "Subscribers": [{"SubscriptionType": "EMAIL", "Address": "equipo-criba@example.com"}]
+          },
+          {
+            "Notification": {
+              "NotificationType": "FORECASTED",
+              "ComparisonOperator": "GREATER_THAN",
+              "Threshold": 100,
+              "ThresholdType": "PERCENTAGE"
+            },
+            "Subscribers": [{"SubscriptionType": "EMAIL", "Address": "equipo-criba@example.com"}]
+          }
+        ]
+      }
+    }
+  }
+}
