@@ -211,7 +211,7 @@ def check_api_isolation() -> None:
 
 def run_tests() -> None:
     completed = pytest.main(
-        ["-m", "not live and not fs10_challenge", "-q", str(ROOT / "tests")]
+        ["-m", "not live and not fs4_challenge", "-q", str(ROOT / "tests")]
     )
     if completed:
         raise SystemExit(completed)
@@ -316,6 +316,73 @@ def check_fs10_challenge() -> None:
     print("[ok] FS10: código correcto verde y tres versiones rotas detectadas")
 
 
+def _run_fs4_challenge(cwd: Path) -> subprocess.CompletedProcess[str]:
+    environment = dict(os.environ)
+    python_paths = [str(cwd / "src"), str(cwd)]
+    if environment.get("PYTHONPATH"):
+        python_paths.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    return subprocess.run(
+        [
+            PYTHON,
+            "-m",
+            "pytest",
+            "tests/challenge/test_fs4_challenge.py",
+            "-q",
+            "--tb=short",
+            "--color=no",
+        ],
+        cwd=cwd,
+        env=environment,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+
+
+def _apply_fs4_mutation(copy_root: Path, mutation: str) -> None:
+    checks = copy_root / "src" / "criba_intake" / "review_checks.py"
+    if mutation == "sin-aislamiento":
+        _replace_once(checks, '    "tenant-isolation",\n', "")
+        return
+    if mutation == "sin-secretos":
+        _replace_once(checks, '    "no-secrets",\n', "")
+        return
+    if mutation == "descripcion-vacia":
+        (copy_root / "docs" / "reto-fs4-pr.md").write_text("", encoding="utf-8")
+        return
+    raise AssertionError(f"Mutante FS4 desconocido: {mutation}")
+
+
+def check_fs4_challenge() -> None:
+    markers = ("<<<<<<<", "=======", ">>>>>>>")
+    tracked = (ROOT / "src" / "criba_intake" / "review_checks.py").read_text(encoding="utf-8")
+    if any(marker in tracked for marker in markers):
+        print("[reto FS4] rojo: resuelve todos los marcadores del conflicto")
+        raise SystemExit(1)
+
+    correct = _run_fs4_challenge(ROOT)
+    if correct.returncode:
+        print(correct.stdout.rstrip())
+        print("[reto FS4] rojo: conserva ambos lados y completa la descripción del PR")
+        raise SystemExit(correct.returncode)
+
+    mutations = ("sin-aislamiento", "sin-secretos", "descripcion-vacia")
+    for mutation in mutations:
+        with tempfile.TemporaryDirectory(prefix=f"criba-fs4-{mutation}-") as temporary:
+            copy_root = Path(temporary) / "ai-engineer-full-stack"
+            _copy_for_mutation(copy_root)
+            _apply_fs4_mutation(copy_root, mutation)
+            mutated = _run_fs4_challenge(copy_root)
+        if mutated.returncode == 0:
+            raise AssertionError(f"El reto FS4 no detectó el mutante: {mutation}")
+        print(f"[ok] mutante muerto: {mutation} · SIMULACIÓN")
+    print("[ok] FS4: ambos lados, descripción y checklist verificados")
+
+
 def _npm(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["npm.cmd", "--prefix", "frontend", *arguments],
@@ -409,9 +476,9 @@ def check_frontend() -> None:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     if "--solo-reto" in sys.argv[1:]:
-        # Sólo el reto FS10: corre sin Postgres, sin Node y sin navegador.
-        check_fs10_challenge()
-        print("FS10 RETO: VERDE")
+        # Sólo el reto activo de FS4: corre sin Postgres, Node ni navegador.
+        check_fs4_challenge()
+        print("FS4 RETO: VERDE")
         return
     check_pins()
     check_frontend_pins()
@@ -424,7 +491,8 @@ def main() -> None:
     run_tests()
     check_frontend()
     check_fs10_challenge()
-    print("FS10 CHECK: VERDE")
+    check_fs4_challenge()
+    print("FS4 CHECK: VERDE")
 
 
 if __name__ == "__main__":
