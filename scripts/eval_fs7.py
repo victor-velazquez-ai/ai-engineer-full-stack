@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Callable
 
@@ -104,6 +105,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     args = parse_args()
     if not 0 <= args.min_field <= 1 or not 0 <= args.min_overall <= 1:
         raise SystemExit("Los umbrales deben estar entre 0 y 1")

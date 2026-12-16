@@ -1,0 +1,181 @@
+name: delivery
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Promover o revertir un digest existente
+        required: true
+        type: choice
+        default: deploy
+        options: [deploy, rollback]
+      image_digest:
+        description: Digest sha256 para una ejecución manual
+        required: false
+        type: string
+
+concurrency:
+  group: delivery-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/victor-velazquez-ai/ai-engineer-full-stack
+
+jobs:
+  quality:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.12"
+      - run: python -m pip install uv==0.13.16
+      - run: uv sync --frozen
+      - run: uv run --frozen python scripts/lint_repo.py
+
+  tests:
+    if: github.event_name == 'push'
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+      - run: python -m pip install uv==0.13.16
+      - run: uv sync --frozen
+      - run: uv run --frozen pytest -m "not postgres and not redis and not live and not docker and not fs7_challenge" -q
+
+  eval:
+    if: github.event_name == 'push'
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.12"
+      - run: python -m pip install uv==0.13.16
+      - run: uv sync --frozen
+      - run: uv run --frozen python scripts/eval_fs7.py --gold data/fs7/gold.json --prompt prompts/extract-profile.txt --min-field 0.95 --min-overall 0.98 --out reports/fs7-eval.json
+
+  build:
+    if: github.event_name == 'push'
+    needs: [tests, eval]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          tags: criba-api:delivery-${{ github.sha }}
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: publish
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+
+  resolve-digest:
+    if: always() && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch')
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.digest.outputs.value }}
+    steps:
+      - id: digest
+        shell: bash
+        env:
+          PUBLISHED_DIGEST: ${{ needs.publish.outputs.digest }}
+          REQUESTED_DIGEST: ${{ inputs.image_digest }}
+        run: |
+          digest="$PUBLISHED_DIGEST"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then digest="$REQUESTED_DIGEST"; fi
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo "Digest inválido" >&2; exit 1; fi
+          echo "value=$digest" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: resolve-digest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production-course-demo
+    concurrency:
+      group: production-course-demo
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Inspeccionar y promover exactamente el digest aprobado
+        env:
+          DIGEST: ${{ needs.resolve-digest.outputs.digest }}
+        run: |
+          docker buildx imagetools inspect "$IMAGE@$DIGEST"
+          docker buildx imagetools create --tag "$IMAGE:production" "$IMAGE@$DIGEST"
+      - name: ENSAYO DE DESPLIEGUE y salud
+        env:
+          DIGEST: ${{ needs.resolve-digest.outputs.digest }}
+        run: |
+          docker run --rm -d --name criba-smoke -p 127.0.0.1:8000:8000 "$IMAGE@$DIGEST"
+          trap 'docker rm -f criba-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8000/health && exit 0; sleep 1; done
+          exit 1

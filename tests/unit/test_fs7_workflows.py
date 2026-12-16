@@ -34,3 +34,35 @@ def test_cache_de_ci_solo_guarda_dependencias() -> None:
     assert "path: ~/.cache/uv" in source
     assert "node_modules" not in source
     assert "path: reports/" not in source
+
+
+def test_delivery_publica_digest_y_serializa_ambiente() -> None:
+    path = ROOT / ".github" / "workflows" / "delivery.yml"
+    source = path.read_text(encoding="utf-8")
+    action_lines = [line for line in source.splitlines() if "uses:" in line]
+    assert action_lines and all(SHA_ACTION.search(line) for line in action_lines)
+    jobs = load_jobs("delivery.yml")
+    assert jobs["publish"]["needs"] == "build"
+    assert jobs["build"]["needs"] == ["tests", "eval"]
+    assert jobs["deploy"]["needs"] == "resolve-digest"
+    assert jobs["deploy"]["environment"] == "production-course-demo"
+    assert jobs["deploy"]["concurrency"]["group"] == "production-course-demo"
+    assert jobs["quality"]["permissions"] == {"contents": "read"}
+    assert jobs["publish"]["permissions"] == {"contents": "read", "packages": "write"}
+    assert "steps.publish.outputs.digest" in source
+    assert "@sha256:" not in source
+    assert "pull_request_target" not in source
+
+
+def test_capturador_fs7_es_bom_vigilado_y_local_por_defecto() -> None:
+    path = ROOT / "scripts" / "fs7-capture.ps1"
+    raw = path.read_bytes()
+    source = raw.decode("utf-8-sig")
+    assert raw.startswith(b"\xef\xbb\xbf")
+    assert '[string]$Route = "B"' in source
+    assert "La ruta A necesita la aprobación del dueño" in source
+    assert "[IO.Path]::IsPathRooted($Out)" in source
+    assert "$initialRam -ge 84.0" in source
+    assert "$ram -ge 86.0" in source
+    assert "C:\\curso-ci\\_pytest-capturas" in source
+    assert "finally" in source
