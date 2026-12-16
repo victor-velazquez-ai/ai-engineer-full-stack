@@ -200,6 +200,10 @@ class Capture:
 def python_env(repo: Path) -> dict[str, str]:
     environment = dict(BASE_ENV)
     environment["PYTHONPATH"] = os.pathsep.join((str(repo / "src"), str(repo)))
+    environment.setdefault(
+        "CRIBA_DATABASE_URL",
+        "postgresql+psycopg://criba:criba@127.0.0.1:55432/criba",
+    )
     return environment
 
 
