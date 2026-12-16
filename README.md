@@ -17,12 +17,13 @@ El modo de modelo predeterminado es falso, determinista y sin red. FS2 y FS3 no 
 ### Instalar el frontend
 
 La grabación usa Node.js `24.13.1` y npm `11.8.0`. Las dependencias están
-fijadas en `frontend/package-lock.json`. Playwright reutiliza Chromium build
-`1255` ya instalado: nunca descarga un navegador.
+fijadas en `frontend/package-lock.json`. Playwright `1.65.1` necesita su
+propio Chromium: el segundo comando lo descarga una sola vez y, si ya está
+instalado, no vuelve a bajarlo.
 
 ```powershell
-$env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"
 npm --prefix frontend ci
+npm --prefix frontend exec -- playwright install chromium
 ```
 
 ### Levantar todo con un comando
