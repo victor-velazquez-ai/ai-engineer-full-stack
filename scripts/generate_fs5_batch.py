@@ -16,7 +16,7 @@ SKILLS = ["Python", "SQL", "FastAPI", "Redis", "Docker", "Pydantic"]
 
 def _pdf(text: str) -> bytes:
     safe = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-    stream = f"BT /F1 12 Tf 50 760 Td ({safe}) Tj ET".encode("ascii")
+    stream = f"BT /F1 12 Tf 50 760 Td ({safe}) Tj ET".encode("latin-1")
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
