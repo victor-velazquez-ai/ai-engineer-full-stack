@@ -19,7 +19,7 @@ def git(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]
         text=True,
         encoding="utf-8",
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stderr=subprocess.PIPE,
     )
 
 
