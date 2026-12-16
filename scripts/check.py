@@ -237,6 +237,12 @@ def _wait_for(url: str, timeout: float = 30.0) -> None:
 def _stop_tree(process: subprocess.Popen[bytes]) -> None:
     if process.poll() is not None:
         return
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+        return
+    except subprocess.TimeoutExpired:
+        pass
     if sys.platform == "win32":
         subprocess.run(
             ["taskkill", "/PID", str(process.pid), "/T", "/F"],
@@ -244,7 +250,7 @@ def _stop_tree(process: subprocess.Popen[bytes]) -> None:
             capture_output=True,
         )
     else:
-        process.terminate()
+        process.kill()
         process.wait(timeout=10)
 
 

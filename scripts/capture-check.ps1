@@ -30,8 +30,9 @@ $env:UV_CACHE_DIR = Join-Path $repoRoot ".cache\uv"
 $env:PYTHONPATH = "$(Join-Path $repoRoot '.venv\Lib\site-packages');$(Join-Path $repoRoot 'src')"
 
 $process = Start-Process -FilePath $python -ArgumentList @("scripts/check.py") `
-    -WorkingDirectory $repoRoot -WindowStyle Hidden -Wait -PassThru `
+    -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput $ansiPath -RedirectStandardError $stderrPath
+$process.WaitForExit()
 $timer.Stop()
 
 $ansi = Get-Content -Raw -Encoding utf8 -LiteralPath $ansiPath
