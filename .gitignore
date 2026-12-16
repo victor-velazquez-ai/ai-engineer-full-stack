@@ -27,3 +27,13 @@ node_modules/
 secrets/
 .secrets/
 
+# Salidas reproducibles de FS8; los fixtures crudos sí se versionan.
+data/fs8/bronze/
+data/fs8/silver/
+data/fs8/gold/
+data/fs8/quarantine/
+data/fs8/*.duckdb
+data/fs8/manifest.json
+data/fs8/.staging*/
+data/fs8/.manifest.json.tmp
+
