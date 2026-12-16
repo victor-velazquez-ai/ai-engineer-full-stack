@@ -294,6 +294,8 @@ def capture_conflicts(demo_root: Path, out: Path) -> None:
     merge_revisions = list((sofia / "migrations" / "versions").glob("0007_merge_heads*.py"))
     if len(merge_revisions) != 1:
         raise RuntimeError(f"Revisión merge inesperada: {merge_revisions}")
+    merge_source = merge_revisions[0].read_text(encoding="utf-8")
+    merge_revisions[0].write_text(merge_source.rstrip() + "\n", encoding="utf-8")
     merge_relative = merge_revisions[0].relative_to(sofia).as_posix()
     cap.git(sofia, "add", merge_relative)
     cap.git(sofia, "commit", "-m", "fix(migraciones): une las dos cabezas")
