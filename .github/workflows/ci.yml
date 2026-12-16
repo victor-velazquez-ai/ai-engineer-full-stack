@@ -65,7 +65,7 @@ jobs:
       - run: uv run --frozen python scripts/eval_fs7.py --gold data/fs7/gold.json --prompt prompts/extract-profile.txt --min-field 0.95 --min-overall 0.98 --out reports/fs7-eval.json
 
   build:
-    needs: [tests]
+    needs: [tests, eval]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
