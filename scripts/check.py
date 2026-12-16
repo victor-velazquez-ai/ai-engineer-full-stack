@@ -1,4 +1,4 @@
-"""Verificación FS1–FS3 y FS10; corre sin OpenAI, con Postgres local levantado."""
+"""Verificación acumulada FS1–FS7, FS10 y FS11."""
 
 from __future__ import annotations
 
@@ -583,6 +583,138 @@ def _apply_fs6_mutation(copy_root: Path, mutation: str) -> None:
     _write_compose(compose, compose_path)
 
 
+def _run_fs7_challenge(cwd: Path) -> subprocess.CompletedProcess[str]:
+    environment = dict(os.environ)
+    python_paths = [str(cwd / "src"), str(cwd)]
+    if environment.get("PYTHONPATH"):
+        python_paths.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    return subprocess.run(
+        [
+            PYTHON,
+            "-m",
+            "pytest",
+            "tests/challenge/test_fs7_challenge.py",
+            "-q",
+            "--tb=short",
+            "--color=no",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=cwd,
+        env=environment,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+
+
+def _apply_fs7_mutation(copy_root: Path, mutation: str) -> None:
+    workflow = copy_root / ".github" / "workflows" / "ci.yml"
+    if mutation == "job-ausente":
+        document = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+        document["jobs"].pop("eval")
+        workflow.write_text(
+            yaml.safe_dump(document, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
+        return
+    if mutation == "needs-sin-eval":
+        _replace_once(workflow, "    needs: [tests, eval]\n", "    needs: [tests]\n")
+        return
+    if mutation == "umbral-reducido":
+        _replace_once(workflow, "--min-field 0.95 --min-overall 0.98", "--min-field 0.50 --min-overall 0.50")
+        return
+    if mutation == "solo-un-caso":
+        _replace_once(
+            copy_root / "scripts" / "eval_fs7.py",
+            "    for case in cases:\n",
+            "    for case in cases[:1]:\n",
+        )
+        return
+    if mutation == "regresivo-aceptado":
+        _replace_once(
+            copy_root / "scripts" / "eval_fs7.py",
+            "    return 0 if passed else 1\n",
+            "    return 0\n",
+        )
+        return
+    if mutation == "cambio-comentado":
+        _replace_once(
+            workflow,
+            "    needs: [tests, eval]\n",
+            "    needs: [tests]\n    # eval se menciona, pero no bloquea build\n",
+        )
+        return
+    raise AssertionError(f"Mutante FS7 desconocido: {mutation}")
+
+
+def check_fs7_challenge() -> None:
+    challenge = ROOT / "tests" / "challenge" / "test_fs7_challenge.py"
+    source = challenge.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    assertions = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    required = (
+        '"eval"',
+        '"build"',
+        "0.95",
+        "0.98",
+        "len(gold[\"cases\"]) == 20",
+        "regresivo.txt",
+        "campos bajo umbral",
+    )
+    if len(assertions) < 10 or not all(item in source for item in required):
+        print("[reto FS7] rojo: verifica job, needs, umbrales, veinte casos y regresión")
+        raise SystemExit(1)
+
+    correct = _run_fs7_challenge(ROOT)
+    if correct.returncode:
+        print(correct.stdout.rstrip())
+        print("[reto FS7] rojo: agrega eval como dependencia obligatoria de build")
+        raise SystemExit(correct.returncode)
+
+    diff = subprocess.run(
+        ["git", "diff", "--unified=0", "fs7-final..HEAD", "--", ".github/workflows/ci.yml"],
+        cwd=ROOT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        check=False,
+    )
+    added = [
+        line[1:].strip()
+        for line in diff.stdout.splitlines()
+        if line.startswith("+") and not line.startswith("+++")
+    ]
+    substantive = [line for line in added if line and not line.startswith("#")]
+    if diff.returncode or not any("eval" in line for line in substantive):
+        print("[reto FS7] rojo: la solución debe cambiar needs de forma sustantiva")
+        raise SystemExit(1)
+
+    mutations = (
+        "job-ausente",
+        "needs-sin-eval",
+        "umbral-reducido",
+        "solo-un-caso",
+        "regresivo-aceptado",
+        "cambio-comentado",
+    )
+    for mutation in mutations:
+        with tempfile.TemporaryDirectory(prefix=f"criba-fs7-{mutation}-") as temporary:
+            copy_root = Path(temporary) / "ai-engineer-full-stack"
+            _copy_for_mutation(copy_root)
+            _apply_fs7_mutation(copy_root, mutation)
+            mutated = _run_fs7_challenge(copy_root)
+        if mutated.returncode == 0:
+            raise AssertionError(f"El reto FS7 no detectó el mutante: {mutation}")
+        print(f"[ok] mutante muerto: {mutation} · SIMULACIÓN")
+    print("[ok] FS7: eval bloquea build, conserva umbrales y recorre veinte casos")
+
+
 def check_fs6_challenge() -> None:
     challenge = ROOT / "tests" / "challenge" / "fs6_reto.py"
     source = challenge.read_text(encoding="utf-8")
@@ -770,9 +902,9 @@ def check_frontend() -> None:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     if "--solo-reto" in sys.argv[1:]:
-        # Sólo el reto activo de FS6: corre sin Docker, Postgres, Redis, Node ni navegador.
-        check_fs6_challenge()
-        print("FS6 RETO: VERDE")
+        # Sólo FS7: corre sin Docker, Postgres, Redis, Node, red ni navegador.
+        check_fs7_challenge()
+        print("FS7 RETO: VERDE")
         return
     check_pins()
     check_frontend_pins()
@@ -784,6 +916,7 @@ def main() -> None:
     check_api_isolation()
     run_tests()
     check_frontend()
+    check_fs6_challenge()
     check_fs10_challenge()
     check_fs4_challenge()
     check_fs5_challenge()

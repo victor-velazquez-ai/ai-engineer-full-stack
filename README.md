@@ -4,7 +4,7 @@ Este repositorio acompaña los doce cursos del módulo. FS1 construye la API de 
 
 ## Instalación
 
-La grabación y el lock usan Python `3.12.12` y uv `0.10.5`. No descargues otro intérprete ni actives el entorno virtual:
+La grabación y el lock usan Python `3.12.12` y uv `0.13.16`. No descargues otro intérprete ni actives el entorno virtual:
 
 ```powershell
 uv sync --frozen
@@ -12,6 +12,69 @@ uv sync --frozen
 
 El modo de modelo predeterminado es falso, determinista y sin red. FS2, FS3 y
 FS10 no llaman a OpenAI.
+
+## FS7 · CI/CD para AI Engineers
+
+`.github/workflows/ci.yml` expresa el grafo `quality -> tests + eval -> build`.
+`.github/workflows/delivery.yml` repite esas puertas antes de publicar una
+imagen por SHA y digest, y usa el ambiente `production-course-demo`, revisor y
+concurrencia antes de promover exactamente ese digest. Las acciones están
+fijadas por SHA completo, cada job declara permisos y la única caché contiene
+dependencias de uv.
+
+Hay dos rutas preparadas. La ruta A usaría GitHub Actions, un paquete público
+en GHCR y un ambiente con revisor; **no está autorizada** y estos archivos no
+la activan por sí mismos. El curso muestra por defecto la ruta B local, sin
+GitHub ni registro. Toda aprobación, ambiente, publicación o historial remoto
+que enseña B está rotulado **SIMULACIÓN**. Sólo `delivery --no-push` necesita
+Docker y devuelve un ID local real; si Docker no responde, falla sin inventar
+un digest.
+
+```powershell
+python scripts/ci_local.py quality
+python scripts/ci_local.py delivery --no-push
+python scripts/ci_local.py rollback --digest sha256:<DIGEST_LOCAL_REAL>
+```
+
+La eval offline recorre veinte CVs sintéticos: diez de Meridian, diez de
+Northstar, y diez casos normales frente a diez de borde. Compara siete campos
+y 140 valores con umbral `0.95` por campo y `0.98` global. El proveedor falso
+devuelve el oro si el prompt declara el esquema; si falta un campo, degrada de
+forma determinista por SHA. Es un simulador sin red y **no predice la conducta
+de un modelo real**.
+
+```powershell
+python scripts/eval_fs7.py --gold data/fs7/gold.json --prompt prompts/extract-profile.txt --min-field 0.95 --min-overall 0.98 --out reports/fs7-eval.json
+python scripts/eval_fs7.py --gold data/fs7/gold.json --prompt prompts/regresivo.txt --min-field 0.95 --min-overall 0.98 --out reports/fs7-eval-regresivo.json
+```
+
+### Reto FS7 y checkpoints
+
+En `fs7-final`, agrega `eval` a `needs` del job `build`. El verificador corre
+sin Postgres, Redis, Node, Docker, GitHub ni red; exige un cambio sustantivo y
+mata seis mutantes: job ausente, dependencia ausente, umbrales reducidos, un
+solo caso, regresión aceptada y cambio sólo comentado.
+
+```powershell
+python scripts/check.py --solo-reto
+```
+
+`fs7-inicio` coincide con `fs6-final`; `ci-s1` fija calidad y eval; `ci-s2`
+añade entrega, ambiente, reversión y capturador; `fs7-final` deja sólo el reto
+pendiente. La referencia verde vive en `solucion-fs7`, tag
+`fs7-reto-solucion`. `scripts/fs7-capture.ps1` usa por defecto ruta B y una
+copia neutral en `C:\curso-ci\repo`; `-Route A` se detiene antes de tocar
+GitHub.
+
+| Lo que se enseña en FS7 | Legado o límite |
+|---|---|
+| Actions por SHA y comentario de versión | `@main` y `@vN` son referencias movibles |
+| `permissions` explícitos por job | token amplio por defecto |
+| `quality`, `eval` y `build` como checks requeridos | confiar sólo en revisión |
+| caché exclusiva de dependencias, sin secretos | confundir caché con artefacto o bóveda |
+| imagen por SHA y digest; promoción del mismo digest | `latest` o reconstruir al desplegar o revertir |
+| ambiente, revisor y concurrencia | secreto en el repo o despliegues simultáneos |
+| eval determinista con umbral previo | bajar el umbral tras el rojo o llamar un modelo en CI |
 
 ## FS6 · Docker para AI Engineers
 
@@ -419,6 +482,11 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `dk-s2` | Compose, latido, secreto, límites y capturador reproducible |
 | `fs6-final` | stack normal verde; reto frontend pendiente y rojo a propósito |
 | `fs6-reto-solucion` | frontend standalone y seis mutantes muertos, fuera de `main` |
+| `fs7-inicio` | mismo commit exacto que `fs6-final`, antes de integrar el reto FS6 |
+| `ci-s1` | lint, eval offline de veinte CVs y workflow CI |
+| `ci-s2` | entrega por digest, ambiente, reversión local y capturador |
+| `fs7-final` | FS7 completo; sólo falta exigir `eval` desde `build` |
+| `fs7-reto-solucion` | gate verde y seis mutantes muertos, fuera de `main` |
 
 ## API que se enseña / API de legado
 
