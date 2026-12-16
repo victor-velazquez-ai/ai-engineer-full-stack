@@ -18,7 +18,7 @@ class OpenAIModelProvider:
         self.model_id = settings.model_id
         self._timeout = settings.model_timeout_seconds
         self._client = AsyncOpenAI(
-            api_key=settings.openai_api_key(),
+            api_key=settings.model_api_key(),
             timeout=settings.model_timeout_seconds,
             max_retries=2,
         )

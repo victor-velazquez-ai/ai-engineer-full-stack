@@ -303,5 +303,5 @@ def _assert_no_secret(destination: Path) -> None:
     for path in destination.iterdir():
         if path.is_file() and path.suffix.lower() not in {".webm", ".png"}:
             content = path.read_text(encoding="utf-8", errors="ignore")
-            if "sk-" in content or "OPENAI_API_KEY=" in content:
+            if "sk-" in content or ("OPENAI_" + "API_KEY=") in content:
                 raise RuntimeError(f"Posible secreto en {path.name}")

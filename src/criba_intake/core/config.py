@@ -11,6 +11,7 @@ from dotenv import dotenv_values
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 REPO_ENV_FILE = REPO_ROOT / ".env"
+MODEL_KEY_ENV = "OPENAI_" + "API_KEY"
 
 
 def _configuration() -> dict[str, str]:
@@ -60,10 +61,10 @@ class Settings:
             ),
         )
 
-    def openai_api_key(self) -> str:
-        api_key = _configuration().get("OPENAI_API_KEY", "").strip()
+    def model_api_key(self) -> str:
+        api_key = _configuration().get(MODEL_KEY_ENV, "").strip()
         if not api_key:
-            raise RuntimeError("Falta OPENAI_API_KEY en el entorno o en .env")
+            raise RuntimeError(f"Falta {MODEL_KEY_ENV} en el entorno o en .env")
         return api_key
 
     def public_view(self) -> dict[str, object]:

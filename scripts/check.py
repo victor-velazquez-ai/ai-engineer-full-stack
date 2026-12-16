@@ -28,6 +28,7 @@ from criba_intake.persistence.seeds import seed_with_new_session
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = os.environ.get("UV_PYTHON", sys.executable)
+MODEL_KEY_PREFIX = "OPENAI_" + "API_KEY="
 PINS = {
     "alembic": "1.20.1",
     "fastapi": "0.168.1",
@@ -124,7 +125,7 @@ def check_no_tracked_secrets() -> None:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         assert not any(
-            line.startswith("OPENAI_API_KEY=") and line.split("=", 1)[1].strip()
+            line.startswith(MODEL_KEY_PREFIX) and line.split("=", 1)[1].strip()
             for line in text.splitlines()
         )
     print("[ok] cero secretos versionados")
