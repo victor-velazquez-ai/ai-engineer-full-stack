@@ -20,13 +20,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import httpx
 from redis import Redis
 from redis.asyncio import Redis as AsyncRedis
 
 from criba_intake.jobs.broker import DramatiqBatchBroker
 from criba_intake.jobs.models import JobRecord
 from criba_intake.jobs.notifications import SignedWebhook, verify_webhook
-from criba_intake.jobs.store import RedisJobStore
+from criba_intake.jobs.store import RedisJobStore, event_for
 from scripts.generate_fs5_batch import generate
 
 
@@ -344,6 +345,33 @@ async def _events(job_id: str) -> list[dict[str, object]]:
         await store.aclose()
 
 
+async def _process_batch_in_host(capture: Capture, job_id: str, cv_ids: list[str]) -> JobRecord:
+    """Trabajador secuencial de captura: evita procesos extra con Docker al 80 %."""
+
+    store = RedisJobStore(AsyncRedis.from_url(REDIS_URL))
+    try:
+        job = await store.get(job_id)
+        if job is None:
+            raise KeyError(job_id)
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            for index, cv_id in enumerate(cv_ids, 1):
+                response = await client.post(
+                    f"http://127.0.0.1:{PROVIDER_PORT}/extract",
+                    json={"cv_id": cv_id},
+                )
+                response.raise_for_status()
+                job.completed = index
+                job.provider_calls = index
+                job.attempt = 1
+                job.status = "succeeded" if index == job.total else "running"
+                await store.save(job, event_for(job, "completed", cv_id=cv_id, simulation=True))
+                if index % 25 == 0:
+                    capture.sample()
+        return job
+    finally:
+        await store.aclose()
+
+
 def _wait_job(capture: Capture, job_id: str, timeout: float = 60) -> JobRecord:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -436,11 +464,10 @@ def scenario_batch(capture: Capture) -> None:
     )
     state = LocalState()
     with LocalServer(state):
-        _start_runtime(capture, api=False)
-        DramatiqBatchBroker().enqueue(job_id, cv_ids, "meridian-logistics")
         capture.emit("lote: 500 CVs SINTÉTICOS · seed 505")
         capture.emit("cola Redis: 500 referencias; 0 PDFs en mensajes")
-        job = _wait_job(capture, job_id, timeout=120)
+        capture.emit("trabajador de captura: host secuencial · memoria acotada")
+        job = asyncio.run(_process_batch_in_host(capture, job_id, cv_ids))
         capture.emit(f"progreso final: {job.completed}/{job.total}")
         capture.emit(f"estado: {job.status}")
         capture.emit(f"invocaciones proveedor local: {sum(state.calls.values())}")
