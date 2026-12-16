@@ -1,0 +1,8 @@
+{
+  "full_name": "Diana Ortiz",
+  "email": "diana.ortiz@example.com",
+  "phone": "+1-202-555-0101",
+  "location": "Austin, TX",
+  "years_experience": 5,
+  "skills": ["Python", "SQL", "FastAPI"]
+}
