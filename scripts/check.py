@@ -72,12 +72,25 @@ def check_openapi() -> None:
         (ROOT / "docs" / "fs1" / "contrato-openapi.json").read_text(encoding="utf-8")
     )
     current = app.openapi()
+    # FS11 cambia a propósito HTTP Basic por un bearer. Sólo esa llave puede cambiar en las rutas de FS1.
+    allowed_security = ({"HTTPBasic": []}, {"OAuth2PasswordBearer": []})
     for path, operations in frozen["paths"].items():
-        assert current["paths"].get(path) == operations, f"Ruta FS1 cambió: {path}"
+        now = current["paths"].get(path)
+        assert now is not None and set(now) == set(operations), f"Ruta FS1 cambió: {path}"
+        for method, operation in operations.items():
+            before = {k: v for k, v in operation.items() if k != "security"}
+            after = {k: v for k, v in now[method].items() if k != "security"}
+            assert after == before, f"Ruta FS1 cambió: {method.upper()} {path}"
+            if "security" in operation:
+                assert now[method].get("security") in ([s] for s in allowed_security), (
+                    f"Seguridad inesperada en {method.upper()} {path}"
+                )
+            else:
+                assert "security" not in now[method], f"Ruta pública de FS1 ahora exige identidad: {method.upper()} {path}"
     for name, schema in frozen["components"]["schemas"].items():
         assert current["components"]["schemas"].get(name) == schema, f"Schema FS1 cambió: {name}"
     assert "/panel/postulaciones" in current["paths"]
-    print("[ok] contrato OpenAPI de FS1 intacto y rutas FS3 añadidas")
+    print("[ok] contrato OpenAPI de FS1 intacto (FS11 sólo cambia Basic por bearer) y rutas FS3 añadidas")
 
 
 def check_frontend_pins() -> None:
