@@ -175,11 +175,15 @@ class Capture:
         for child in reversed(self.children):
             if child.process.poll() is None:
                 if sys.platform == "win32":
-                    subprocess.run(
-                        ["taskkill", "/PID", str(child.process.pid), "/T", "/F"],
-                        capture_output=True,
-                        check=False,
-                    )
+                    try:
+                        subprocess.run(
+                            ["taskkill", "/PID", str(child.process.pid), "/T", "/F"],
+                            capture_output=True,
+                            check=False,
+                            timeout=5,
+                        )
+                    except subprocess.TimeoutExpired:
+                        child.process.kill()
                 else:
                     child.process.terminate()
                 try:
