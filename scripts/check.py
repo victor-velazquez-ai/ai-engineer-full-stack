@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ast
+import hashlib
 import importlib.metadata
 import io
 import json
@@ -15,6 +16,8 @@ import sys
 import tempfile
 import time
 import urllib.request
+from collections.abc import Mapping
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
@@ -1814,6 +1817,360 @@ def check_fs9_challenge() -> None:
     print("[ok] FS9: políticas exactas, plan con presupuesto y alarma, plantilla coherente")
 
 
+# FS12 · Documento de diseño: Markdown y biblioteca estándar. Nada aquí usa red ni servicios.
+FS12_DIR = Path("docs") / "diseno"
+FS12_RETO = FS12_DIR / "reto.md"
+FS12_EXAMPLES = ("plantilla.md", "caso-criba.md")
+FS12_SECTIONS = (
+    "Requisitos",
+    "Supuestos",
+    "Números",
+    "Presupuesto por petición",
+    "Arquitectura pieza por pieza",
+    "Plan de falla",
+    "Compensaciones",
+    "Métricas",
+    "Defensa en cinco minutos",
+    "Preguntas abiertas",
+)
+FS12_REQUIREMENTS = ("Funcionales", "No funcionales", "Restricciones")
+FS12_HEADERS = {
+    "Números": ("concepto", "valor", "unidad", "procedencia"),
+    "Presupuesto por petición": ("paso", "latencia", "costo", "procedencia"),
+    "Plan de falla": ("falla", "señal", "respuesta", "qué ve el usuario"),
+}
+# Páginas de precios de la tabla 2 del ledger del curso, consultadas el 2026-12-16.
+FS12_LEDGER_PRICE_URLS = (
+    "https://platform.claude.com/docs/en/about-claude/pricing",
+    "https://platform.claude.com/docs/en/models/overview",
+    "https://platform.openai.com/pricing/",
+)
+FS12_COMMENT = re.compile(r"<!--.*?-->", re.S)
+FS12_SEPARATOR = re.compile(r"\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?")
+FS12_URL = re.compile(r"https://[^\s|)>\]]+")
+FS12_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+FS12_NUMBER = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
+FS12_SPACE = r"[ \t ]*"
+FS12_MONEY = re.compile(rf"US\${FS12_SPACE}({FS12_NUMBER})")
+FS12_LATENCY = re.compile(rf"(?<![\w.,/$-])(?:{FS12_NUMBER}){FS12_SPACE}(?:ms|s|min)(?!\w)")
+FS12_DASHES = frozenset({"—", "–", "-"})
+
+
+def _fs12_plain(cell: str) -> str:
+    """Texto sin Markdown decorativo."""
+    return re.sub(r"[*_`]", "", cell).strip()
+
+
+def fs12_sections(text: str) -> tuple[list[str], dict[str, list[str]]]:
+    """Títulos `## ` en orden y el cuerpo de cada uno, sin comentarios HTML."""
+    headings: list[str] = []
+    sections: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in FS12_COMMENT.sub("", text).splitlines():
+        if line.startswith("## "):
+            title = line[3:].strip()
+            headings.append(title)
+            current = sections.setdefault(title, [])
+        elif line.startswith("# "):
+            current = None
+        elif current is not None:
+            current.append(line)
+    return headings, sections
+
+
+def _fs12_subsections(lines: list[str]) -> dict[str, list[str]]:
+    subsections: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in lines:
+        if line.startswith("### "):
+            current = subsections.setdefault(line[4:].strip(), [])
+        elif current is not None:
+            current.append(line)
+    return subsections
+
+
+def _fs12_content(lines: list[str]) -> list[str]:
+    """Líneas con contenido: sin títulos, separadores ni encabezados de tabla."""
+    stripped = [line.strip() for line in lines]
+    content = []
+    for index, line in enumerate(stripped):
+        following = stripped[index + 1] if index + 1 < len(stripped) else ""
+        if line.startswith("#") or FS12_SEPARATOR.fullmatch(line):
+            continue
+        if line.startswith("|") and FS12_SEPARATOR.fullmatch(following):
+            continue
+        if re.sub(r"[\s|*_`>#+-]", "", line):
+            content.append(line)
+    return content
+
+
+def _fs12_cells(row: str) -> list[str]:
+    row = row.strip()
+    if row.startswith("|"):
+        row = row[1:]
+    if row.endswith("|"):
+        row = row[:-1]
+    return [cell.strip() for cell in row.split("|")]
+
+
+def fs12_table(lines: list[str]) -> tuple[tuple[str, ...], list[list[str]]] | None:
+    """Primera tabla de la sección: encabezado normalizado y filas con contenido."""
+    rows: list[str] = []
+    for line in lines:
+        if line.strip().startswith("|"):
+            rows.append(line.strip())
+        elif rows:
+            break
+    if len(rows) < 2 or not FS12_SEPARATOR.fullmatch(rows[1]):
+        return None
+    header = tuple(_fs12_plain(cell).lower() for cell in _fs12_cells(rows[0]))
+    data = []
+    for row in rows[2:]:
+        cells = _fs12_cells(row)
+        if any(_fs12_plain(cell) for cell in cells):
+            data.append(cells + [""] * (len(header) - len(cells)))
+    return header, data
+
+
+def fs12_valid_source(cell: str) -> bool:
+    """Procedencia válida: `ejemplo docente`, o una URL https con fecha AAAA-MM-DD."""
+    if "ejemplo docente" in _fs12_plain(cell).lower():
+        return True
+    if not FS12_URL.search(cell):
+        return False
+    for found in FS12_DATE.finditer(FS12_URL.sub(" ", cell)):
+        try:
+            date.fromisoformat(found.group())
+        except ValueError:
+            continue
+        return True
+    return False
+
+
+def fs12_money(cell: str) -> Decimal | None:
+    """Primer monto en US$ de una celda, sin pasar por float."""
+    found = FS12_MONEY.search(cell)
+    return Decimal(found.group(1).replace(",", "")) if found else None
+
+
+def _fs12_is_dash(cell: str) -> bool:
+    return _fs12_plain(cell) in FS12_DASHES
+
+
+def _fs12_quote(items: list[str], limit: int = 4) -> str:
+    shown = ", ".join(f"«{item}»" for item in items[:limit])
+    return shown if len(items) <= limit else f"{shown} y {len(items) - limit} más"
+
+
+def fs12_normalized(text: str) -> str:
+    """Minúsculas, espacios colapsados y sin comentarios ni Markdown decorativo."""
+    text = FS12_COMMENT.sub(" ", text).lower()
+    text = re.sub(r"(?m)^\s*(?:[-+*]|\d+\.)\s+", " ", text)
+    text = re.sub(r":?-{3,}:?", " ", text)
+    text = re.sub(r"[#*_`>|]", " ", text)
+    return " ".join(text.split())
+
+
+def fs12_fingerprint(text: str) -> str:
+    return hashlib.sha256(fs12_normalized(text).encode("utf-8")).hexdigest()
+
+
+def _fs12_structure(headings: list[str], sections: dict[str, list[str]]) -> str | None:
+    problems = []
+    missing = [title for title in FS12_SECTIONS if title not in sections]
+    if missing:
+        problems.append("faltan " + ", ".join(f"## {title}" for title in missing))
+    present = [title for title in headings if title in FS12_SECTIONS]
+    if not missing and present != list(FS12_SECTIONS):
+        problems.append("cada sección va una vez y en el orden de la plantilla")
+    if "Requisitos" in sections:
+        subsections = _fs12_subsections(sections["Requisitos"])
+        absent = [title for title in FS12_REQUIREMENTS if title not in subsections]
+        if absent:
+            problems.append("## Requisitos necesita " + ", ".join(f"### {title}" for title in absent))
+    return "; ".join(problems) or None
+
+
+def _fs12_empty(sections: dict[str, list[str]]) -> list[str]:
+    empty = [f"## {title}" for title in FS12_SECTIONS if title in sections and not _fs12_content(sections[title])]
+    if "Requisitos" in sections:
+        subsections = _fs12_subsections(sections["Requisitos"])
+        empty += [
+            f"### {title}"
+            for title in FS12_REQUIREMENTS
+            if title in subsections and not _fs12_content(subsections[title])
+        ]
+    return empty
+
+
+def _fs12_rows(sections: dict[str, list[str]], title: str) -> tuple[list[list[str]], str | None]:
+    """Filas de la tabla de una sección, o el problema de formato."""
+    table = fs12_table(sections[title])
+    expected = FS12_HEADERS[title]
+    if table is None or table[0][: len(expected)] != expected:
+        return [], f"## {title} necesita la tabla | {' | '.join(expected)} |"
+    return table[1], None
+
+
+def _fs12_numbers_problem(rows: list[list[str]]) -> str | None:
+    no_value, no_unit, no_source = [], [], []
+    for concept, value, unit, source in (row[:4] for row in rows):
+        name = _fs12_plain(concept) or "fila sin concepto"
+        if not re.search(r"\d", value):
+            no_value.append(name)
+        if not _fs12_plain(unit) or _fs12_is_dash(unit):
+            no_unit.append(name)
+        if not fs12_valid_source(source):
+            no_source.append(name)
+    problems = []
+    if no_value:
+        problems.append(f"valor sin cifra en {_fs12_quote(no_value)}")
+    if no_unit:
+        problems.append(f"sin unidad en {_fs12_quote(no_unit)}")
+    if no_source:
+        problems.append(
+            f"sin procedencia en {_fs12_quote(no_source)}: escribe ejemplo docente o una URL con fecha AAAA-MM-DD"
+        )
+    return "; ".join(problems) or None
+
+
+def _fs12_budget_problem(rows: list[list[str]]) -> str | None:
+    bad_latency, bad_cost, blank, no_source = [], [], [], []
+    for step, latency, cost, source in (row[:4] for row in rows):
+        name = _fs12_plain(step) or "fila sin paso"
+        has_latency = bool(FS12_LATENCY.search(latency))
+        has_cost = fs12_money(cost) is not None
+        if not (has_latency or _fs12_is_dash(latency)):
+            bad_latency.append(name)
+        if not (has_cost or _fs12_is_dash(cost)):
+            bad_cost.append(name)
+        if _fs12_is_dash(latency) and _fs12_is_dash(cost):
+            blank.append(name)
+        if not fs12_valid_source(source):
+            no_source.append(name)
+    problems = []
+    if bad_latency:
+        problems.append(f"latencia sin ms ni s en {_fs12_quote(bad_latency)}")
+    if bad_cost:
+        problems.append(f"costo sin US$ en {_fs12_quote(bad_cost)}")
+    if blank:
+        problems.append(f"sin latencia ni costo en {_fs12_quote(blank)}")
+    if no_source:
+        problems.append(f"sin procedencia en {_fs12_quote(no_source)}")
+    return "; ".join(problems) or None
+
+
+def _fs12_total_problem(rows: list[list[str]]) -> str | None:
+    last = rows[-1] if rows else None
+    if last is None or _fs12_plain(last[0]).lower() != "total":
+        return "la última fila de ## Presupuesto por petición se llama total"
+    if not FS12_LATENCY.search(last[1]) or fs12_money(last[2]) is None:
+        return "la fila total necesita latencia en ms o s y costo en US$"
+    return None
+
+
+def fs12_errors(text: str, examples: Mapping[str, str]) -> dict[str, str]:
+    """Reglas incumplidas, una entrada por regla: {regla: mensaje}. Vacío si pasa.
+
+    `examples` son los documentos que no se pueden copiar, por nombre. check.py pasa
+    la plantilla y los dos casos; las pruebas pasan la plantilla y el otro caso.
+    """
+    headings, sections = fs12_sections(text)
+    errors: dict[str, str] = {}
+    structure = _fs12_structure(headings, sections)
+    if structure:
+        errors["estructura"] = structure
+    empty = _fs12_empty(sections)
+    if empty:
+        errors["vacías"] = "sin contenido en " + ", ".join(empty)
+    fingerprint = fs12_fingerprint(text)
+    copies = [name for name, example in examples.items() if fs12_fingerprint(example) == fingerprint]
+    if copies:
+        errors["copia"] = f"mismo contenido normalizado que {', '.join(copies)}: escribe tu propio caso"
+
+    # Una sección ausente o vacía ya tiene su mensaje: sus reglas no se repiten.
+    usable = {title: sections[title] for title in FS12_SECTIONS if _fs12_content(sections.get(title, []))}
+    if "Números" in usable:
+        rows, problem = _fs12_rows(usable, "Números")
+        problem = problem or _fs12_numbers_problem(rows)
+        if problem:
+            errors["números"] = problem
+    if "Presupuesto por petición" in usable:
+        rows, problem = _fs12_rows(usable, "Presupuesto por petición")
+        budget = problem or _fs12_budget_problem(rows)
+        if budget:
+            errors["presupuesto"] = budget
+        total = None if problem else _fs12_total_problem(rows)
+        if total:
+            errors["total"] = total
+    return errors
+
+
+def fs12_examples(root: Path) -> tuple[dict[str, str], list[str]]:
+    """Plantilla y casos resueltos: el reto no puede ser copia de ninguno."""
+    examples: dict[str, str] = {}
+    missing: list[str] = []
+    for name in FS12_EXAMPLES:
+        path = root / FS12_DIR / name
+        if path.is_file():
+            examples[name] = path.read_text(encoding="utf-8")
+        else:
+            missing.append(f"falta {(FS12_DIR / name).as_posix()}")
+    return examples, missing
+
+
+def _fs12_argument(argv: list[str]) -> str | None:
+    """Ruta opcional después de --solo-reto."""
+    following = argv[argv.index("--solo-reto") + 1 :][:1]
+    return following[0] if following and not following[0].startswith("--") else None
+
+
+def _fs12_report(text: str, examples: Mapping[str, str]) -> list[str]:
+    _, sections = fs12_sections(text)
+    numbers = fs12_table(sections["Números"])[1]
+    docente = sum(1 for row in numbers if "ejemplo docente" in _fs12_plain(row[3]).lower())
+    budget = fs12_table(sections["Presupuesto por petición"])[1]
+    total = budget[-1]
+    return [
+        f"[ok] estructura: {len(FS12_SECTIONS)} secciones en orden, ninguna vacía",
+        f"[ok] números: {len(numbers)} filas con unidad "
+        f"({len(numbers) - docente} con URL y fecha, {docente} ejemplo docente)",
+        f"[ok] presupuesto: {len(budget) - 1} pasos y total "
+        f"{_fs12_plain(total[1])} · {_fs12_plain(total[2])}",
+        f"[ok] distinto de {', '.join(examples)}",
+    ]
+
+
+def check_fs12_challenge(argument: str | None = None) -> None:
+    default = (ROOT / FS12_RETO).resolve()
+    path = default if argument is None else Path(argument)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    path = path.resolve()
+    shown = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else path.name
+
+    examples, missing = fs12_examples(ROOT)
+    if not path.is_file():
+        missing.append(f"falta {shown}")
+    if missing:
+        for problem in missing:
+            print(f"[rojo] {problem}")
+        print(f"[reto FS12] rojo: {missing[-1]}")
+        raise SystemExit(1)
+
+    text = path.read_text(encoding="utf-8")
+    errors = fs12_errors(text, examples)
+    if errors:
+        for rule, message in errors.items():
+            print(f"[rojo] {rule}: {message}")
+        count = "1 regla incumplida" if len(errors) == 1 else f"{len(errors)} reglas incumplidas"
+        print(f"[reto FS12] rojo: {count} en {shown}: {', '.join(errors)}")
+        raise SystemExit(1)
+    for line in _fs12_report(text, examples):
+        print(line)
+    print("[reto FS12] verde")
+
+
 def check_fs6_challenge() -> None:
     challenge = ROOT / "tests" / "challenge" / "fs6_reto.py"
     source = challenge.read_text(encoding="utf-8")
@@ -2001,9 +2358,8 @@ def check_frontend() -> None:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     if "--solo-reto" in sys.argv[1:]:
-        # Sólo FS9: JSON y biblioteca estándar; sin AWS, red, Docker, DuckDB ni servicios.
-        check_fs9_challenge()
-        print("FS9 RETO: VERDE")
+        # Sólo FS12: Markdown y biblioteca estándar; sin red, Docker, DuckDB ni servicios.
+        check_fs12_challenge(_fs12_argument(sys.argv[1:]))
         return
     check_pins()
     check_frontend_pins()
