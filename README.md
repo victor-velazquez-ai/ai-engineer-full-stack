@@ -13,6 +13,64 @@ uv sync --frozen
 El modo de modelo predeterminado es falso, determinista y sin red. FS2, FS3 y
 FS10 no llaman a OpenAI.
 
+## FS6 · Docker para AI Engineers
+
+La API y el worker comparten `criba-api:fs6`: el `Dockerfile` instala con el
+lock en una etapa builder y la etapa final recibe el entorno Linux, los datos
+sintéticos y las migraciones. Corre como UID/GID 10001, con `CMD` exec y salud
+HTTP hecha con Python. El worker sustituye sólo el comando y publica en Redis
+el latido `criba:worker:latido`; su salud exige una marca de menos de 30 s.
+
+El secreto JWT se crea localmente si falta, se monta como archivo y nunca se
+imprime. La API, el worker, PostgreSQL y Redis se levantan con nombres internos
+de Compose; sólo la API y los puertos heredados de las bases se publican en
+loopback. El proveedor permanece siempre en modo falso.
+
+```powershell
+make docker-secret
+docker compose build api
+docker compose up -d --wait --no-build
+Invoke-RestMethod http://127.0.0.1:8000/health
+docker compose down
+```
+
+`make docker-up` agrupa los tres primeros pasos y construye una sola imagen a
+la vez. `make docker-down` conserva `criba_pgdata`: nunca borra el volumen.
+
+### Reto FS6 y checkpoints
+
+En `fs6-final`, el perfil `reto` contiene un frontend intencionalmente
+incompleto. Hay que agregar `frontend/Dockerfile`, construir Next.js en varias
+etapas con la base Node fijada, activar `output: "standalone"` y completar el
+servicio con usuario `node`, salud, dependencia sana de la API, puerto
+`127.0.0.1:3000` y límite de 256 M.
+
+```powershell
+python scripts/check.py --solo-reto
+```
+
+El verificador es estático: no usa Docker y ejecuta seis mutantes en copias
+temporales. Acepta también la contingencia declarada que copia una salida
+`standalone` construida en el host. La referencia verde vive en la rama
+`solucion-fs6`, tag `fs6-reto-solucion`.
+
+`fs6-inicio` conserva exactamente `fs11-final`; `dk-s1` fija imagen y contexto;
+`dk-s2` añade Compose, latido, secreto y capturador; `fs6-final` deja sólo el
+reto pendiente. `scripts/fs6-capture.ps1` genera evidencia desde
+`C:\curso-dk\repo`. El tag a `registry.example.invalid` es una **SIMULACIÓN**
+local: no hay login, publicación ni contacto con ese registro.
+
+| Lo que se enseña en FS6 | Producción, legado o límite |
+|---|---|
+| Dockerfile multi-stage con runtime mínimo | una sola etapa arrastra herramientas de construcción |
+| Compose Specification sin `version:` | la llave superior `version` es legado |
+| `depends_on` largo con `service_healthy` | el orden corto no demuestra que el servicio esté listo |
+| salud semántica de API y latido del worker | comprobar sólo que existe un proceso da falsos sanos |
+| secreto montado como archivo | `ARG`, `ENV` o copiar secretos deja rastros o los expone |
+| volumen nombrado para datos mutables | escribir datos en la capa del contenedor no persiste al recrearlo |
+| tag legible más digest inmutable | `latest` o un tag solo no fijan contenido |
+| `CMD` en forma exec | la forma shell complica señales y el proceso PID 1 |
+
 ## FS11 · autenticación, permisos y seguridad
 
 FS11 sustituye HTTP Basic por un login propio: contraseñas docentes derivadas
@@ -355,6 +413,12 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `asy-s2` | 429, reintentos, fallidos, idempotencia, SSE y webhook firmado |
 | `fs5-final` | FS5 completo; rojo sólo en la prueba del reto FS5 |
 | `fs5-reto-solucion` | prueba robusta y tres mutantes muertos, en `solucion-fs5` |
+| `fs11-final` | autenticación y autorización completas; base exacta de FS6 |
+| `fs6-inicio` | mismo commit exacto que `fs11-final` |
+| `dk-s1` | Dockerfile multi-stage, contexto mínimo y pruebas estáticas |
+| `dk-s2` | Compose, latido, secreto, límites y capturador reproducible |
+| `fs6-final` | stack normal verde; reto frontend pendiente y rojo a propósito |
+| `fs6-reto-solucion` | frontend standalone y seis mutantes muertos, fuera de `main` |
 
 ## API que se enseña / API de legado
 
@@ -410,4 +474,6 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 - `tests/contracts/`: manifiesto focalizado y contrato que protege al frontend.
 - `tests/support/`: proveedor grabado manual, sin SDK ni red.
 - `scripts/check.py`: contrato ejecutable completo del curso.
+- `scripts/fs6-capture.ps1`: capturas Docker neutrales, vigiladas y trazables.
+- `tests/container/`: contrato estático y prueba marcada `docker` de FS6.
 - `docs/fs1/`: OpenAPI congelado que FS2 conserva.
