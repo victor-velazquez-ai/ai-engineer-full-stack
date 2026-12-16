@@ -71,8 +71,8 @@ def main() -> None:
     stdout = "\n".join(
         [
             "ÍNDICE + TRANSACCIÓN · EVIDENCIA REAL",
-            f"Sin índice: {plan_before['Node Type']}",
-            f"Con índice: {plan_after['Node Type']}",
+            f"Índice existente: {plan_before['Index Name']}",
+            f"Índice dedicado: {plan_after['Index Name']}",
             "enable_seqscan = off sólo para hacer visible la forma del plan; no es benchmark",
             f"Rollback: candidatos antes {before} · después {after} · fila persistida {persisted}",
             "SIMULACIÓN DE FALLO · DATOS SINTÉTICOS",
@@ -99,8 +99,8 @@ def main() -> None:
             },
         },
         key_values={
-            "plan_before": plan_before["Node Type"],
-            "plan_after": plan_after["Node Type"],
+            "index_before": plan_before["Index Name"],
+            "index_after": plan_after["Index Name"],
             "rollback_preserved_count": before == after,
         },
     )

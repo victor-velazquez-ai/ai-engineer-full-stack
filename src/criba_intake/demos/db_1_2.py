@@ -30,8 +30,10 @@ def main() -> None:
                 SELECT c.relname, con.conname, con.contype
                 FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid
                 JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = 'public' ORDER BY c.relname, con.conname
-                """
+                WHERE n.nspname = 'public' AND c.relname = ANY(%s)
+                ORDER BY c.relname, con.conname
+                """,
+                (tables,),
             )
         ]
         counts = {
