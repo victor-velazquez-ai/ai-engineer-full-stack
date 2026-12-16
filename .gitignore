@@ -22,4 +22,7 @@ test-results/
 node_modules/
 .next/
 *.tsbuildinfo
+*.pem
+*.p12
+secrets/
 

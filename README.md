@@ -61,6 +61,39 @@ uv run --frozen python scripts/check.py --solo-reto
 
 La referencia vive en `solucion-fs10`, tag `fs10-reto-solucion`.
 
+## FS4 · GitHub operacional y trabajo en equipo
+
+FS4 parte de `fs10-final` e integra primero la solución de FS10. El flujo de
+equipo usa una rama por cambio, commits pequeños, `push` y `fetch` contra un
+`origin` local, revisión del diff y una descripción de PR completa. Git puede
+detectar un conflicto textual; Alembic detecta por separado dos migraciones que
+parten del mismo `down_revision` aunque Git haya unido sus archivos limpiamente.
+
+La política visible vive en `.github/pull_request_template.md`,
+`.github/CODEOWNERS` y `CONTRIBUTING.md`. El `.gitignore` evita añadir por
+accidente archivos no rastreados, pero no borra secretos que ya entraron en el
+historial. Las vistas de PR, review, ruleset, alerta y release del curso son
+**SIMULACIÓN**; las ramas, commits, conflictos, migraciones, tags y worktrees de
+las capturas sí son ejecuciones locales reales.
+
+### Reto FS4
+
+Ejecuta `python scripts/prepare_fs4_challenge.py` desde un working tree limpio.
+El script crea dos ramas desde la misma base y deja un conflicto intencional en
+`src/criba_intake/review_checks.py`. Resuélvelo conservando
+`tenant-isolation` y `no-secrets`, completa `docs/reto-fs4-pr.md`, añade los
+archivos y confirma el merge. La descripción debe incluir resumen, riesgo,
+pruebas, evidencia y todas las casillas marcadas.
+
+```powershell
+python scripts/check.py --solo-reto
+```
+
+El verificador exige ambos lados, rechaza marcadores pendientes y mata tres
+mutantes en copias temporales: pérdida de aislamiento, pérdida de revisión de
+secretos y descripción vacía. La solución de referencia vive fuera de `main`,
+en `solucion-fs4` con el tag `fs4-reto-solucion`.
+
 ## FS3 · React, Next.js y streaming
 
 ### Instalar el frontend
@@ -204,6 +237,11 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `tst-s2` | contrato focalizado del frontend y demostración mutante |
 | `fs10-final` | curso completo; rojo sólo en las pruebas del reto FS10 |
 | `fs10-reto-solucion` | solución verde y tres mutantes muertos, en `solucion-fs10` |
+| `fs4-inicio` | mismo commit exacto que `fs10-final`, antes de integrar el reto FS10 |
+| `git-s1` | política del repo y flujo de colaboración visibles |
+| `git-s2` | reto FS4, verificador mutante y demos reproducibles |
+| `fs4-final` | curso completo; rojo sólo en el reto FS4 |
+| `fs4-reto-solucion` | resolución verde con ambos lados y PR completo, fuera de `main` |
 
 ## API que se enseña / API de legado
 
@@ -237,6 +275,11 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `model_validate_json`, `model_json_schema`, `app.openapi()` | Pydantic v1 `parse_raw`/`schema` |
 | contrato focalizado en campos consumidos | snapshot completo de OpenAPI |
 | `pytest -k`, `-x` y `--cov-report=term-missing` | selección manual o cobertura como objetivo |
+| `git switch` y `git restore` | `git checkout` con responsabilidades mezcladas |
+| rama `main`, `fetch` y `pull --ff-only` | `master` o `pull` sin estrategia conocida |
+| rulesets, PR pequeño y checks | protección clásica o push directo |
+| tags anotados para versiones | tags ligeros como marcas internas |
+| un `git worktree` por tarea o agente | duplicar el repo o mezclar tareas |
 
 ## Estructura
 
