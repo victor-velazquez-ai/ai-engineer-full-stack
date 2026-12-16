@@ -23,8 +23,6 @@ KNOWN_DEMO_NAMES = (
     "agent",
     "check-final",
     "check-solution",
-    "challenge-test",
-    "challenge-test2",
     "_pytest",
 )
 
@@ -36,6 +34,8 @@ def neutral_environment() -> dict[str, str]:
             "GIT_CONFIG_GLOBAL": "NUL" if os.name == "nt" else "/dev/null",
             "GIT_CONFIG_SYSTEM": "NUL" if os.name == "nt" else "/dev/null",
             "GIT_TERMINAL_PROMPT": "0",
+            "HOME": "C:\\curso-git",
+            "XDG_CONFIG_HOME": "C:\\curso-git\\.config",
             "PYTHONUTF8": "1",
             "PYTEST_ADDOPTS": "-p no:cacheprovider --basetemp=C:\\curso-git\\_pytest",
         }
@@ -79,14 +79,17 @@ def safe_remove_demo_children(demo_root: Path) -> None:
     if root.name.lower() != "curso-git":
         raise SystemExit(f"La demo sólo limpia una carpeta llamada curso-git: {root}")
     root.mkdir(parents=True, exist_ok=True)
+    archive: Path | None = None
     for name in KNOWN_DEMO_NAMES:
         target = (root / name).resolve()
         if target.parent != root:
             raise SystemExit(f"Destino fuera de la demo: {target}")
-        if target.is_dir():
-            shutil.rmtree(target)
-        elif target.exists():
-            target.unlink()
+        if target.exists():
+            if archive is None:
+                stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+                archive = root / f"_previous-{stamp}"
+                archive.mkdir()
+            shutil.move(str(target), str(archive / name))
 
 
 def prepare(demo_root: Path) -> None:
@@ -284,7 +287,11 @@ def capture_conflicts(demo_root: Path, out: Path) -> None:
         sofia,
         environment=env,
     )
-    cap.git(sofia, "add", "migrations/versions/0007_merge_heads.py")
+    merge_revisions = list((sofia / "migrations" / "versions").glob("0007_merge_heads*.py"))
+    if len(merge_revisions) != 1:
+        raise RuntimeError(f"Revisión merge inesperada: {merge_revisions}")
+    merge_relative = merge_revisions[0].relative_to(sofia).as_posix()
+    cap.git(sofia, "add", merge_relative)
     cap.git(sofia, "commit", "-m", "fix(migraciones): une las dos cabezas")
     one_head = cap.execute("alembic heads", [sys.executable, "-m", "alembic", "heads"], sofia, environment=env)
     green = cap.execute(
