@@ -125,6 +125,54 @@ function Invoke-WatchedCommand {
     }
 }
 
+function Initialize-NeutralClone {
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = "git"
+    $cloneArguments = @("clone", "--quiet", "--no-hardlinks", $sourceRoot, $neutralRoot)
+    $info.Arguments = (($cloneArguments | ForEach-Object { ConvertTo-NativeArgument $_ }) -join " ")
+    $info.WorkingDirectory = $originalLocation
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::new()
+    $process.StartInfo = $info
+    try {
+        if (-not $process.Start()) {
+            throw "No se pudo preparar la copia neutral."
+        }
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        while (-not $process.WaitForExit(1000)) {
+            $ram = Add-RamSample
+            if ($ram -ge 86.0) {
+                & taskkill.exe /PID $process.Id /T /F 2>$null | Out-Null
+                throw "RAM $ram %: copia neutral abortada al alcanzar el límite de 86 %."
+            }
+        }
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            $null = $stdoutTask.Result
+            $null = $stderrTask.Result
+            throw "No se pudo preparar la copia neutral."
+        }
+    } finally {
+        $process.Dispose()
+    }
+}
+
+function Remove-PrivatePaths([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return
+    }
+    $content = Get-Content -LiteralPath $Path -Raw
+    $content = [Regex]::Replace($content, [Regex]::Escape($sourceRoot), "C:\curso-dk\repo", [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if ($env:USERNAME) {
+        $content = [Regex]::Replace($content, [Regex]::Escape($env:USERNAME), "[USUARIO]", [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    }
+    [IO.File]::WriteAllText($Path, $content, [Text.UTF8Encoding]::new($false))
+}
+
 function Assert-ContainerOwnership([string]$Name) {
     $project = (& docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' $Name 2>$null)
     if ($LASTEXITCODE -ne 0) {
@@ -164,7 +212,7 @@ try {
         }
         Remove-Item -LiteralPath $neutralRoot -Recurse -Force
     }
-    Invoke-WatchedCommand "git" @("clone", "--quiet", "--no-hardlinks", $sourceRoot, $neutralRoot) $originalLocation
+    Initialize-NeutralClone
     $cloneReady = $true
     $commit = (& git -C $neutralRoot rev-parse HEAD).Trim()
 
@@ -257,6 +305,10 @@ try {
             volumesRemoved = $false
         }
     } | ConvertTo-Json -Depth 8 | Set-Content -Path (Join-Path $outputRoot "run.json") -Encoding UTF8
+
+    foreach ($name in @("command.txt", "stdout.txt", "stderr.txt", "versions.json", "run.json", "ram-samples.json")) {
+        Remove-PrivatePaths (Join-Path $outputRoot $name)
+    }
 
     $manifest = foreach ($name in @("command.txt", "stdout.txt", "stderr.txt", "versions.json", "run.json", "ram-samples.json")) {
         $path = Join-Path $outputRoot $name

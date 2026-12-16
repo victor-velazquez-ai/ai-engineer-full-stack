@@ -29,6 +29,9 @@ def test_capturador_usa_ruta_neutral_proyecto_y_limites_ram() -> None:
     assert "finally {" in CAPTURE
     assert '"compose", "--profile", "reto", "down"' in CAPTURE
     assert "--volumes" not in CAPTURE
+    assert "Initialize-NeutralClone" in CAPTURE
+    assert 'Invoke-WatchedCommand "git" @("clone", "--quiet", "--no-hardlinks", $sourceRoot' not in CAPTURE
+    assert "Remove-PrivatePaths" in CAPTURE
 
 
 def test_capturador_emite_paquete_y_simula_registro_sin_contactarlo() -> None:
