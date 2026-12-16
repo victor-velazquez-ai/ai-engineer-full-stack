@@ -8,7 +8,7 @@ from criba_intake.api.dependencies import get_repository
 from criba_intake.api.errors import AppError
 from criba_intake.core.security import RecruiterPrincipal, get_principal
 from criba_intake.domain.models import CandidateRead, ErrorResponse
-from criba_intake.repositories.memory import MemoryRepository
+from criba_intake.repositories.base import Repository
 
 
 router = APIRouter(prefix="/vacantes", tags=["vacantes"])
@@ -22,7 +22,9 @@ router = APIRouter(prefix="/vacantes", tags=["vacantes"])
 async def list_candidates_challenge(
     vacante_id: Annotated[str, Path(pattern=r"^vac-[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)],
     principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
-    repository: Annotated[MemoryRepository, Depends(get_repository)],
+    repository: Annotated[Repository, Depends(get_repository)],
 ) -> list[CandidateRead]:
-    del vacante_id, principal, repository
-    raise AppError(501, "challenge_pending", "Implementa el reto FS1.")
+    candidates = await repository.list_candidates(vacante_id, principal.tenant_id)
+    if candidates is None:
+        raise AppError(404, "not_found", "Recurso no encontrado.")
+    return candidates

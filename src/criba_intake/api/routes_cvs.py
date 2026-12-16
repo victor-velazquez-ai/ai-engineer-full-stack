@@ -13,7 +13,7 @@ from criba_intake.core.security import RecruiterPrincipal, get_principal
 from criba_intake.domain.models import CVRead, CVUploadMetadata, ErrorResponse, ExtractionRead
 from criba_intake.domain.ports import ModelProvider
 from criba_intake.providers.errors import ProviderBadResponse, ProviderTimeout, ProviderUnavailable
-from criba_intake.repositories.memory import MemoryRepository
+from criba_intake.repositories.base import Repository
 
 
 router = APIRouter(prefix="/cvs", tags=["CVs"])
@@ -31,17 +31,17 @@ async def create_cv(
     file: Annotated[UploadFile, File(description="CV SINTÉTICO en PDF")],
     vacante_id: Annotated[str, Form(pattern=r"^vac-[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)],
     principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
-    repository: Annotated[MemoryRepository, Depends(get_repository)],
+    repository: Annotated[Repository, Depends(get_repository)],
 ) -> CVRead:
     metadata = CVUploadMetadata(vacante_id=vacante_id)
-    if not repository.vacancy_belongs_to(metadata.vacante_id, principal.tenant_id):
+    if not await repository.vacancy_belongs_to(metadata.vacante_id, principal.tenant_id):
         raise AppError(404, "not_found", "Recurso no encontrado.")
     content = await file.read(MAX_PDF_BYTES + 1)
     if len(content) > MAX_PDF_BYTES:
         raise AppError(413, "pdf_too_large", "El PDF excede el máximo de 2 MiB.")
     if file.content_type != "application/pdf" or not content.startswith(b"%PDF"):
         raise AppError(415, "unsupported_media_type", "Se requiere un archivo PDF.")
-    return repository.create_cv(
+    return await repository.create_cv(
         tenant_id=principal.tenant_id,
         vacante_id=metadata.vacante_id,
         filename=file.filename or "cv-sintetico.pdf",
@@ -58,9 +58,9 @@ async def create_cv(
 async def read_cv(
     cv_id: Annotated[str, Path(pattern=CV_ID_PATTERN, max_length=80)],
     principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
-    repository: Annotated[MemoryRepository, Depends(get_repository)],
+    repository: Annotated[Repository, Depends(get_repository)],
 ) -> CVRead:
-    record = repository.get_cv(cv_id, principal.tenant_id)
+    record = await repository.get_cv(cv_id, principal.tenant_id)
     if record is None:
         raise AppError(404, "not_found", "Recurso no encontrado.")
     return record
@@ -81,11 +81,11 @@ async def read_cv(
 async def extract_cv(
     cv_id: Annotated[str, Path(pattern=CV_ID_PATTERN, max_length=80)],
     principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
-    repository: Annotated[MemoryRepository, Depends(get_repository)],
+    repository: Annotated[Repository, Depends(get_repository)],
     provider: Annotated[ModelProvider, ModelProviderDependency],
 ) -> ExtractionRead:
-    record = repository.get_cv(cv_id, principal.tenant_id)
-    pdf = repository.get_pdf(cv_id, principal.tenant_id)
+    record = await repository.get_cv(cv_id, principal.tenant_id)
+    pdf = await repository.get_pdf(cv_id, principal.tenant_id)
     if record is None or pdf is None:
         raise AppError(404, "not_found", "Recurso no encontrado.")
     try:
@@ -104,16 +104,16 @@ async def extract_cv(
         profile=profile,
         created_at=datetime.now(UTC),
     )
-    repository.save_extraction(extraction)
+    await repository.save_extraction(extraction)
     return extraction
 
 
 async def require_extraction(
     cv_id: Annotated[str, Path(pattern=CV_ID_PATTERN, max_length=80)],
     principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
-    repository: Annotated[MemoryRepository, Depends(get_repository)],
+    repository: Annotated[Repository, Depends(get_repository)],
 ) -> ExtractionRead:
-    extraction = repository.get_extraction(cv_id, principal.tenant_id)
+    extraction = await repository.get_extraction(cv_id, principal.tenant_id)
     if extraction is None:
         raise AppError(404, "not_found", "Recurso no encontrado.")
     return extraction

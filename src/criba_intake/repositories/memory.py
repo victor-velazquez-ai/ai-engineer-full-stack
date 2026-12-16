@@ -48,10 +48,10 @@ class MemoryRepository:
             self._cvs[record.id] = StoredCV(record, pdf)
             self._profiles_by_sha[sha256] = CandidateProfile.model_validate(item["profile"])
 
-    def vacancy_belongs_to(self, vacante_id: str, tenant_id: str) -> bool:
+    async def vacancy_belongs_to(self, vacante_id: str, tenant_id: str) -> bool:
         return self._vacancy_tenants.get(vacante_id) == tenant_id
 
-    def create_cv(self, tenant_id: str, vacante_id: str, filename: str, content_type: str, pdf: bytes) -> CVRead:
+    async def create_cv(self, tenant_id: str, vacante_id: str, filename: str, content_type: str, pdf: bytes) -> CVRead:
         sha256 = hashlib.sha256(pdf).hexdigest()
         cv_id = f"cv-{tenant_id.split('-')[0]}-{sha256[:12]}"
         record = CVRead(
@@ -67,34 +67,34 @@ class MemoryRepository:
             self._cvs[cv_id] = StoredCV(record, pdf)
         return record
 
-    def get_cv(self, cv_id: str, tenant_id: str) -> CVRead | None:
+    async def get_cv(self, cv_id: str, tenant_id: str) -> CVRead | None:
         stored = self._cvs.get(cv_id)
         if stored is None or stored.record.tenant_id != tenant_id:
             return None
         return stored.record
 
-    def get_pdf(self, cv_id: str, tenant_id: str) -> bytes | None:
+    async def get_pdf(self, cv_id: str, tenant_id: str) -> bytes | None:
         stored = self._cvs.get(cv_id)
         if stored is None or stored.record.tenant_id != tenant_id:
             return None
         return stored.pdf
 
-    def save_extraction(self, extraction: ExtractionRead) -> None:
+    async def save_extraction(self, extraction: ExtractionRead) -> None:
         with self._lock:
             self._extractions[extraction.cv_id] = extraction
             stored = self._cvs[extraction.cv_id]
             stored.record = stored.record.model_copy(update={"status": "extracted"})
 
-    def get_extraction(self, cv_id: str, tenant_id: str) -> ExtractionRead | None:
-        if self.get_cv(cv_id, tenant_id) is None:
+    async def get_extraction(self, cv_id: str, tenant_id: str) -> ExtractionRead | None:
+        if await self.get_cv(cv_id, tenant_id) is None:
             return None
         return self._extractions.get(cv_id)
 
     def gold_profile(self, sha256: str) -> CandidateProfile | None:
         return self._profiles_by_sha.get(sha256)
 
-    def list_candidates(self, vacante_id: str, tenant_id: str) -> list[CandidateRead] | None:
-        if not self.vacancy_belongs_to(vacante_id, tenant_id):
+    async def list_candidates(self, vacante_id: str, tenant_id: str) -> list[CandidateRead] | None:
+        if not await self.vacancy_belongs_to(vacante_id, tenant_id):
             return None
         candidates: list[CandidateRead] = []
         for stored in self._cvs.values():
