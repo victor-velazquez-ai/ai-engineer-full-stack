@@ -1,0 +1,3 @@
+CV SINTÉTICO · CASO FICTICIO · MERIDIAN LOGISTICS · NORMAL
+Bruno Salas | bruno.salas@example.com | +525500000102 | Guadalajara, MX
+Especialista MLOps | 5 años | Docker, Python, CI/CD

@@ -1,0 +1,282 @@
+{
+  "schema_version": "fs7.eval-report.v1",
+  "simulation": true,
+  "provider": "fake-prompt-sha256-v1",
+  "cases": 20,
+  "comparisons": 140,
+  "missing_prompt_fields": [
+    "full_name",
+    "email",
+    "phone",
+    "location",
+    "current_title",
+    "years_experience",
+    "skills"
+  ],
+  "field_scores": {
+    "full_name": 0.0,
+    "email": 0.0,
+    "phone": 0.0,
+    "location": 0.0,
+    "current_title": 0.0,
+    "years_experience": 0.0,
+    "skills": 0.0
+  },
+  "overall": 0.0,
+  "results": [
+    {
+      "id": "fs7-01",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-02",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-03",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-04",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-05",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-06",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-07",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-08",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-09",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-10",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-11",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-12",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-13",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-14",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-15",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-16",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-17",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-18",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-19",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    },
+    {
+      "id": "fs7-20",
+      "fields": {
+        "full_name": false,
+        "email": false,
+        "phone": false,
+        "location": false,
+        "current_title": false,
+        "years_experience": false,
+        "skills": false
+      }
+    }
+  ],
+  "thresholds": {
+    "min_field": 0.95,
+    "min_overall": 0.98
+  },
+  "failed_fields": [
+    "full_name",
+    "email",
+    "phone",
+    "location",
+    "current_title",
+    "years_experience",
+    "skills"
+  ],
+  "passed": false
+}

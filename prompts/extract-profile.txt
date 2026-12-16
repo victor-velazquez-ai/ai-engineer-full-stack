@@ -1,0 +1,12 @@
+SIMULACIÓN DOCENTE: extrae un perfil estructurado de un CV sintético.
+
+Devuelve exactamente estos siete campos del esquema fs7.profile.v1:
+- full_name: texto.
+- email: texto con dominio example.com.
+- phone: teléfono E.164.
+- location: texto.
+- current_title: texto.
+- years_experience: entero.
+- skills: lista de textos.
+
+No inventes valores y no agregues campos.

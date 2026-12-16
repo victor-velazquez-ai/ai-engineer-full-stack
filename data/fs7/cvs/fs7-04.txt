@@ -1,0 +1,3 @@
+CV SINTÉTICO · CASO FICTICIO · MERIDIAN LOGISTICS · NORMAL
+Diego Ibarra | diego.ibarra@example.com | +525500000104 | Querétaro, MX
+Desarrollador backend | 7 años | FastAPI, PostgreSQL, Redis

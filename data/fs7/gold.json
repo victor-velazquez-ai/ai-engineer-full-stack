@@ -1,0 +1,93 @@
+{
+  "schema_version": "fs7.profile.v1",
+  "label": "PERFILES ORO SINTÉTICOS · CASO FICTICIO",
+  "fields": ["full_name", "email", "phone", "location", "current_title", "years_experience", "skills"],
+  "normalization": {
+    "text": "strip + casefold",
+    "phone": "E.164 exacto",
+    "years_experience": "entero exacto",
+    "skills": "conjunto de textos con strip + casefold"
+  },
+  "cases": [
+    {
+      "id": "fs7-01", "tenant": "Meridian Logistics", "category": "normal", "filename": "cvs/fs7-01.txt", "sha256": "f220eddabe0d21dad6263651ae6c02d2dfa9fe722b76c955fc9aff035c96e5a0",
+      "profile": {"full_name": "Ana Torres", "email": "ana.torres@example.com", "phone": "+525500000101", "location": "Monterrey, MX", "current_title": "Ingeniera de datos", "years_experience": 6, "skills": ["Python", "SQL", "Airflow"]}
+    },
+    {
+      "id": "fs7-02", "tenant": "Meridian Logistics", "category": "normal", "filename": "cvs/fs7-02.txt", "sha256": "8f59ec438ad57dc8d5dfea71995f0cdeeca888b1043e069170d25c8fd6d09a3c",
+      "profile": {"full_name": "Bruno Salas", "email": "bruno.salas@example.com", "phone": "+525500000102", "location": "Guadalajara, MX", "current_title": "Especialista MLOps", "years_experience": 5, "skills": ["Docker", "Python", "CI/CD"]}
+    },
+    {
+      "id": "fs7-03", "tenant": "Meridian Logistics", "category": "normal", "filename": "cvs/fs7-03.txt", "sha256": "19be54177c6def3c6fe1857be5ac739b8262787a358623b02f14e783f7d8c2e6",
+      "profile": {"full_name": "Carla Neri", "email": "carla.neri@example.com", "phone": "+525500000103", "location": "Puebla, MX", "current_title": "Analista de datos", "years_experience": 3, "skills": ["SQL", "Tableau", "Python"]}
+    },
+    {
+      "id": "fs7-04", "tenant": "Meridian Logistics", "category": "normal", "filename": "cvs/fs7-04.txt", "sha256": "b7c72ce0f05c5f79942ba73404ad7340ccc5e29df3994ae1eb6a4646d22b1a3f",
+      "profile": {"full_name": "Diego Ibarra", "email": "diego.ibarra@example.com", "phone": "+525500000104", "location": "Querétaro, MX", "current_title": "Desarrollador backend", "years_experience": 7, "skills": ["FastAPI", "PostgreSQL", "Redis"]}
+    },
+    {
+      "id": "fs7-05", "tenant": "Meridian Logistics", "category": "normal", "filename": "cvs/fs7-05.txt", "sha256": "fa070477c15200b4d63b6d2935990122a6ab2c225ecad14d2d87918b59ce4079",
+      "profile": {"full_name": "Elena Cruz", "email": "elena.cruz@example.com", "phone": "+525500000105", "location": "Mérida, MX", "current_title": "Gerente de producto AI", "years_experience": 8, "skills": ["Discovery", "Evals", "Roadmaps"]}
+    },
+    {
+      "id": "fs7-06", "tenant": "Meridian Logistics", "category": "edge", "filename": "cvs/fs7-06.txt", "sha256": "f4aa7e8fa7dbcfb122c814d42e6fe249d0baade9d57d13868f09126890cd6df3",
+      "profile": {"full_name": "Fátima León", "email": "fatima.leon@example.com", "phone": "+525500000106", "location": "Ciudad de México, MX", "current_title": "Ingeniera AI", "years_experience": 0, "skills": ["Python", "Evals"]}
+    },
+    {
+      "id": "fs7-07", "tenant": "Meridian Logistics", "category": "edge", "filename": "cvs/fs7-07.txt", "sha256": "4a18b39501d6c905444d07ec6277abe42c29d28c3be1d918587f8df8022f6ca1",
+      "profile": {"full_name": "Gael O'Ríos", "email": "gael.orios@example.com", "phone": "+525500000107", "location": "León, MX", "current_title": "SRE", "years_experience": 12, "skills": ["Linux", "Observabilidad", "Docker"]}
+    },
+    {
+      "id": "fs7-08", "tenant": "Meridian Logistics", "category": "edge", "filename": "cvs/fs7-08.txt", "sha256": "3046de011f6962d9610d2cab9806b6e52634d19229e2285b88773bec54288a41",
+      "profile": {"full_name": "Hilda Peña", "email": "hilda.pena@example.com", "phone": "+525500000108", "location": "Oaxaca, MX", "current_title": "Diseñadora UX", "years_experience": 4, "skills": ["Research", "Accesibilidad", "Figma"]}
+    },
+    {
+      "id": "fs7-09", "tenant": "Meridian Logistics", "category": "edge", "filename": "cvs/fs7-09.txt", "sha256": "62dfb53f8838fa2123fa4a43dec5f353248a070c5b73a064b22c5ddae1d8b675",
+      "profile": {"full_name": "Iván del Río", "email": "ivan.delrio@example.com", "phone": "+525500000109", "location": "Tijuana, MX", "current_title": "Arquitecto de software", "years_experience": 15, "skills": ["Sistemas distribuidos", "Go", "Python"]}
+    },
+    {
+      "id": "fs7-10", "tenant": "Meridian Logistics", "category": "edge", "filename": "cvs/fs7-10.txt", "sha256": "8d4f6b2c44d1c837377134e90cc06200cd279cc360e44addc0ce7ef74a3d8d09",
+      "profile": {"full_name": "Jo Sánchez", "email": "jo.sanchez@example.com", "phone": "+525500000110", "location": "Remoto, MX", "current_title": "QA automation", "years_experience": 1, "skills": ["Pytest", "Playwright"]}
+    },
+    {
+      "id": "fs7-11", "tenant": "Northstar Health", "category": "normal", "filename": "cvs/fs7-11.txt", "sha256": "d45a7e0b5711995130a1fa41e5b35db1496db21892cf7e919c7fcaf9c74579e7",
+      "profile": {"full_name": "Karla Vela", "email": "karla.vela@example.com", "phone": "+14155550111", "location": "Austin, US", "current_title": "Ingeniera de plataforma", "years_experience": 6, "skills": ["Kubernetes", "Terraform", "Python"]}
+    },
+    {
+      "id": "fs7-12", "tenant": "Northstar Health", "category": "normal", "filename": "cvs/fs7-12.txt", "sha256": "f7f7ad83540c785ab8b5fa365871468d68c86d86a8595f78288964e1acfbbef0",
+      "profile": {"full_name": "Luis Mora", "email": "luis.mora@example.com", "phone": "+14155550112", "location": "Seattle, US", "current_title": "Científico de datos", "years_experience": 5, "skills": ["Pandas", "Scikit-learn", "SQL"]}
+    },
+    {
+      "id": "fs7-13", "tenant": "Northstar Health", "category": "normal", "filename": "cvs/fs7-13.txt", "sha256": "50931a0a8af7f8099b970772bdb66b1952e8dc8ac4ce9b1765b187b33f394695",
+      "profile": {"full_name": "Mara Kim", "email": "mara.kim@example.com", "phone": "+14155550113", "location": "Boston, US", "current_title": "Ingeniera frontend", "years_experience": 4, "skills": ["TypeScript", "React", "Accesibilidad"]}
+    },
+    {
+      "id": "fs7-14", "tenant": "Northstar Health", "category": "normal", "filename": "cvs/fs7-14.txt", "sha256": "4f2556502f33761cb036a7c0700ccf05260a9d2dd47b338bc192d736e174320b",
+      "profile": {"full_name": "Noé Castillo", "email": "noe.castillo@example.com", "phone": "+14155550114", "location": "Denver, US", "current_title": "Analista de seguridad", "years_experience": 9, "skills": ["IAM", "Threat modeling", "OIDC"]}
+    },
+    {
+      "id": "fs7-15", "tenant": "Northstar Health", "category": "normal", "filename": "cvs/fs7-15.txt", "sha256": "46a4ff270411fadf468512326457fc22bae4703c22e1afe81cff260363c84d3d",
+      "profile": {"full_name": "Olivia Paz", "email": "olivia.paz@example.com", "phone": "+14155550115", "location": "Chicago, US", "current_title": "Product designer", "years_experience": 7, "skills": ["Prototipos", "Research", "Design systems"]}
+    },
+    {
+      "id": "fs7-16", "tenant": "Northstar Health", "category": "edge", "filename": "cvs/fs7-16.txt", "sha256": "762329fbd78cdcff4e0897745d8be2ffd37bd2ad6c866e08cdd26499ca22946d",
+      "profile": {"full_name": "Pía Muñoz-Soto", "email": "pia.munoz@example.com", "phone": "+14155550116", "location": "Miami, US", "current_title": "Data steward", "years_experience": 2, "skills": ["Calidad de datos", "SQL"]}
+    },
+    {
+      "id": "fs7-17", "tenant": "Northstar Health", "category": "edge", "filename": "cvs/fs7-17.txt", "sha256": "995d4863531d5b68c8b51df89ee0aa6b75d3d3a4b333622ffec6343c67bd2cec",
+      "profile": {"full_name": "Quinn Reyes", "email": "quinn.reyes@example.com", "phone": "+14155550117", "location": "Remoto, US", "current_title": "ML engineer", "years_experience": 10, "skills": ["PyTorch", "Evals", "APIs"]}
+    },
+    {
+      "id": "fs7-18", "tenant": "Northstar Health", "category": "edge", "filename": "cvs/fs7-18.txt", "sha256": "1b5c5fea371093bf93a44eba819509f4e8ac4aa1b97960dea39673686d8031ed",
+      "profile": {"full_name": "Raúl Ávila", "email": "raul.avila@example.com", "phone": "+14155550118", "location": "San José, US", "current_title": "Ingeniero de datos senior", "years_experience": 18, "skills": ["Spark", "Kafka", "Python"]}
+    },
+    {
+      "id": "fs7-19", "tenant": "Northstar Health", "category": "edge", "filename": "cvs/fs7-19.txt", "sha256": "278c9bfb8cfc0c9e2d0dc8811b311b57e8a087dbab480dc69caba7b8f2e9ec8f",
+      "profile": {"full_name": "Sam Lee", "email": "sam.lee@example.com", "phone": "+14155550119", "location": "Nueva York, US", "current_title": "Technical writer", "years_experience": 0, "skills": ["Documentación", "APIs"]}
+    },
+    {
+      "id": "fs7-20", "tenant": "Northstar Health", "category": "edge", "filename": "cvs/fs7-20.txt", "sha256": "d458fb41baac53c843b4d0ebe0e96ba517d47d02628b743cf19800eca9dd8c96",
+      "profile": {"full_name": "Zoë Duarte", "email": "zoe.duarte@example.com", "phone": "+14155550120", "location": "Portland, US", "current_title": "Investigadora HCI", "years_experience": 11, "skills": ["Métodos mixtos", "Estadística", "UX"]}
+    }
+  ]
+}

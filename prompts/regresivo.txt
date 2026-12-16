@@ -1,0 +1,3 @@
+SIMULACIÓN DOCENTE: resume el nombre y la experiencia del CV sintético.
+
+Devuelve una respuesta breve. No hace falta respetar el esquema completo.

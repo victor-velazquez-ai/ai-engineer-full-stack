@@ -1,0 +1,3 @@
+CV SINTÉTICO · CASO FICTICIO · MERIDIAN LOGISTICS · BORDE
+Jo Sánchez | jo.sanchez@example.com | +525500000110 | Remoto, MX
+QA automation | 1 año | Pytest, Playwright

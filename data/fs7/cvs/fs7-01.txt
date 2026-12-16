@@ -1,0 +1,3 @@
+CV SINTÉTICO · CASO FICTICIO · MERIDIAN LOGISTICS · NORMAL
+Ana Torres | ana.torres@example.com | +525500000101 | Monterrey, MX
+Ingeniera de datos | 6 años | Python, SQL, Airflow

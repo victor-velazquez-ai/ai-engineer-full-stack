@@ -1,0 +1,16 @@
+{
+  "schema_version": "fs7.dataset-manifest.v1",
+  "label": "DATOS SINTÉTICOS · CASO FICTICIO",
+  "provenance": {
+    "source": "Creados manualmente para el curso FS7; no derivan de personas ni CVs reales.",
+    "network_required": false,
+    "license": "Material docente del repositorio"
+  },
+  "distribution": {
+    "total": 20,
+    "tenants": {"Meridian Logistics": 10, "Northstar Health": 10},
+    "categories": {"normal": 10, "edge": 10}
+  },
+  "identifiers": ["fs7-01", "fs7-02", "fs7-03", "fs7-04", "fs7-05", "fs7-06", "fs7-07", "fs7-08", "fs7-09", "fs7-10", "fs7-11", "fs7-12", "fs7-13", "fs7-14", "fs7-15", "fs7-16", "fs7-17", "fs7-18", "fs7-19", "fs7-20"],
+  "degradation": "Si el prompt omite un nombre de campo, el simulador sustituye ese campo en cada caso con un valor derivado de sha256(CV):campo. Es una simulación determinista, no una predicción de un modelo real."
+}
