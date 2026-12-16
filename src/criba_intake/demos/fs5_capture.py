@@ -186,7 +186,16 @@ class Capture:
                     child.process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     child.process.kill()
-            stdout, stderr = child.process.communicate(timeout=5)
+            try:
+                stdout, stderr = child.process.communicate(timeout=2)
+            except subprocess.TimeoutExpired:
+                # En Windows un nieto de Dramatiq puede conservar los handles de
+                # las tuberías aun después de que taskkill cierre el árbol.
+                if child.process.stdout is not None:
+                    child.process.stdout.close()
+                if child.process.stderr is not None:
+                    child.process.stderr.close()
+                stdout, stderr = "", ""
             self.child_results[child.name] = child.process.returncode or 0
             if child.process.returncode not in (0, 1, -15):
                 self.errors.extend(line for line in stderr.splitlines() if line.strip())
