@@ -10,6 +10,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from criba_intake.api.errors import install_error_handlers
 from criba_intake.api.routes_cvs import router as cvs_router
 from criba_intake.api.routes_health import router as health_router
+from criba_intake.api.routes_jobs import router as jobs_router
 from criba_intake.api.routes_panel import router as panel_router
 from criba_intake.api.routes_vacantes import router as vacancies_router
 from criba_intake.core.config import Settings
@@ -60,6 +61,7 @@ def create_app() -> FastAPI:
     app.include_router(cvs_router)
     app.include_router(vacancies_router)
     app.include_router(panel_router)
+    app.include_router(jobs_router)
     return app
 
 

@@ -209,3 +209,37 @@ class InterviewNote(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+
+class AsyncJob(Base):
+    __tablename__ = "async_jobs"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "idempotency_key", name="uq_async_jobs_tenant_idempotency"),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'waiting-retry', 'succeeded', 'failed')",
+            name="ck_async_jobs_status",
+        ),
+        CheckConstraint("total > 0", name="ck_async_jobs_total_positive"),
+        CheckConstraint("completed >= 0 AND failed >= 0", name="ck_async_jobs_progress_nonnegative"),
+        Index("ix_async_jobs_tenant_status", "tenant_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    batch_id: Mapped[str] = mapped_column(Text, nullable=False)
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("tenants.id", name="fk_async_jobs_tenant"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    total: Mapped[int] = mapped_column(nullable=False)
+    completed: Mapped[int] = mapped_column(nullable=False, server_default="0")
+    failed: Mapped[int] = mapped_column(nullable=False, server_default="0")
+    attempt: Mapped[int] = mapped_column(nullable=False, server_default="0")
+    last_error_code: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
