@@ -25,4 +25,5 @@ node_modules/
 *.pem
 *.p12
 secrets/
+.secrets/
 

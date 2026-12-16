@@ -60,6 +60,36 @@ _USERS = {
 _ALLOWED_ROLES = frozenset({"reclutador", "solo_lectura"})
 
 
+class IdentityRepository:
+    """Repositorio mínimo; el archivo local durable también queda ignorado."""
+
+    def __init__(self, users: dict[str, UserRecord]) -> None:
+        self._users = users
+
+    @classmethod
+    def from_json(cls, path: Path) -> IdentityRepository:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        users = {
+            item["username"]: UserRecord(
+                username=item["username"], subject=item["subject"],
+                tenant_id=item["tenant_id"], company=item["company"],
+                role=item["role"], scopes=tuple(item["scopes"]),
+                salt_hex=item["salt_hex"], password_hash_hex=item["password_hash_hex"],
+            )
+            for item in document["users"]
+        }
+        return cls(users)
+
+    def by_name(self, username: str) -> UserRecord | None:
+        return self._users.get(username)
+
+
+@lru_cache
+def get_identity_repository() -> IdentityRepository:
+    raw = os.environ.get("CRIBA_IDENTITY_PATH", "").strip()
+    return IdentityRepository.from_json(Path(raw)) if raw else IdentityRepository(_USERS)
+
+
 def hash_password(password: str, salt: bytes | None = None) -> tuple[bytes, bytes]:
     chosen_salt = salt or secrets.token_bytes(16)
     derived = hashlib.scrypt(password.encode(), salt=chosen_salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=SCRYPT_DKLEN, maxmem=SCRYPT_MAXMEM)
@@ -67,7 +97,7 @@ def hash_password(password: str, salt: bytes | None = None) -> tuple[bytes, byte
 
 
 def authenticate_user(username: str, password: str) -> UserRecord | None:
-    record = _USERS.get(username)
+    record = get_identity_repository().by_name(username)
     if record is None:
         hash_password(password, bytes.fromhex("aabbccddeeff00112233445566778899"))
         return None
@@ -76,7 +106,7 @@ def authenticate_user(username: str, password: str) -> UserRecord | None:
 
 
 def user_by_name(username: str) -> UserRecord | None:
-    return _USERS.get(username)
+    return get_identity_repository().by_name(username)
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,6 +270,7 @@ def pkce_challenge(verifier: str) -> str:
 
 
 def reset_security_services() -> None:
+    get_identity_repository.cache_clear()
     get_key_ring.cache_clear()
     get_audit_store.cache_clear()
     get_login_limiter.cache_clear()
