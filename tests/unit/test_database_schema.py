@@ -18,6 +18,7 @@ def test_exact_fs2_tables_are_mapped() -> None:
         "extractions",
         "extraction_feedback",
         "interview_notes",
+        "async_jobs",
     }
 
 
