@@ -1,4 +1,4 @@
-"""Verificación acumulada FS1–FS9, FS10 y FS11."""
+"""Verificación acumulada FS1–FS9, FS10, FS11 y FS12."""
 
 from __future__ import annotations
 
@@ -233,7 +233,7 @@ def run_tests() -> None:
         [
             "-m",
             "not live and not data and not fs4_challenge and not fs11_challenge "
-            "and not fs9_challenge",
+            "and not fs12_challenge",
             "-q",
             str(ROOT / "tests"),
         ]
@@ -2017,6 +2017,7 @@ def main() -> None:
     check_frontend()
     check_fs7_challenge()
     check_fs8_challenge()
+    check_fs9_challenge()
     check_fs6_challenge()
     check_fs10_challenge()
     check_fs4_challenge()

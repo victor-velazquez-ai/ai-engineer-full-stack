@@ -45,7 +45,7 @@ jobs:
           key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
       - run: python -m pip install uv==0.13.16
       - run: uv sync --frozen
-      - run: uv run --frozen pytest -m "not postgres and not redis and not live and not docker and not fs9_challenge" -q
+      - run: uv run --frozen pytest -m "not postgres and not redis and not live and not docker and not fs12_challenge" -q
 
   eval:
     needs: quality

@@ -50,6 +50,7 @@ markers = [
   "fs7_challenge: reto del gate de eval de FS7",
   "fs8_challenge: reto de cuarentena para correos inválidos de FS8",
   "fs9_challenge: reto de política mínima del trabajador y plan de costos de FS9",
+  "fs12_challenge: reto del documento de diseño del caso 3 de FS12",
   "data: pruebas de la canalización DuckDB y Parquet de FS8",
   "eval: evaluaciones offline y deterministas de FS7",
   "security: pruebas de autenticación, autorización y endurecimiento de FS11",
