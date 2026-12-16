@@ -13,6 +13,50 @@ uv sync --frozen
 El modo de modelo predeterminado es falso, determinista y sin red. FS2, FS3 y
 FS10 no llaman a OpenAI.
 
+## FS11 · autenticación, permisos y seguridad
+
+FS11 sustituye HTTP Basic por un login propio: contraseñas docentes derivadas
+con sal y `hashlib.scrypt`, bearer JWT HS256 de cinco minutos y `kid`. La clave
+se genera al iniciar o se inyecta con `CRIBA_JWT_SECRET_ACTIVE`; nunca vive en
+Git ni llega al frontend. Las credenciales de Sofia, Marcus y `solo_lectura`
+son fixtures sintéticas del **CASO FICTICIO**.
+
+```powershell
+python -m uvicorn criba_intake.main:app --host 127.0.0.1 --port 8000
+# POST /auth/login con JSON {"username": "...", "password": "..."}
+python -m pytest -m "security and not postgres and not live and not redis" -q
+```
+
+El panel envía usuario y contraseña una vez a `/auth/login` y conserva sólo el
+bearer en estado de React. El botón «Entrar con proveedor falso» recorre código
+de autorización, PKCE S256, `state`, `nonce` e `id_token` completamente en
+local. Sus rutas `/simulacion/idp/*` están rotuladas **SIMULACIÓN**: no son un
+proveedor real y no deben habilitarse en producción.
+
+### Reto FS11 y checkpoints
+
+En `fs11-final`, completa `tests/challenge/test_fs11_challenge.py`: Sofia debe
+leer Meridian, Northstar debe recibir 404 sobre Meridian, un `reclutador` puede
+corregir y `solo_lectura` recibe 403. El verificador ejecuta rutas reales y mata
+cuatro copias mutadas: sin tenant, tenant tomado del cuerpo, sin rol y guardia
+vacía. El reto de FS5 ya forma parte de la suite normal y está resuelto.
+
+```powershell
+python -m scripts.check --solo-reto
+```
+
+Checkpoints: `fs11-inicio`, `auth-s1`, `auth-s2`, `fs11-final`; la solución
+vive en la rama `solucion-fs11`, tag `fs11-reto-solucion`.
+
+| Lo que se enseña en FS11 | Producción, legado o límite |
+|---|---|
+| scrypt stdlib con sal única y parámetros medidos | Argon2id se prefiere en producción; no se instala aquí por sus binarios |
+| HS256 + `kid`, clave larga y dos claves durante el solape | RS256/EdDSA + JWKS/KMS separan firma y verificación en producción |
+| login propio + bearer breve en memoria | El password grant de OAuth es legado; cookies endurecidas y renovación se explican, no se implementan |
+| código + PKCE S256 + `state`; OIDC `id_token` | El proveedor local es sólo **SIMULACIÓN**; producción usa un proveedor real |
+| rol + alcance + tenant, 404 por objeto y 403 por función | Nunca se confía en tenant o rol del cuerpo, la UI o un prompt |
+| CORS explícito, límite local, cabeceras y auditoría | CORS no autentica; el limitador en memoria no es distribuido |
+
 ## FS5 · procesos asíncronos, colas y trabajos largos
 
 FS5 acepta un lote con `202 Accepted`, devuelve `job_id`, `status_url` y
