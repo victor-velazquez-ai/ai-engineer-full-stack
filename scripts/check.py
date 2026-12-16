@@ -1,4 +1,4 @@
-"""Verificación automática de FS2; corre sin red ni clave, con Postgres levantado."""
+"""Verificación FS1–FS3; corre sin OpenAI, con Postgres local levantado."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import importlib.metadata
 import json
 import subprocess
 import sys
+import time
+import urllib.request
 from pathlib import Path
 
 import psycopg
@@ -33,6 +35,13 @@ PINS = {
     "uvicorn": "0.57.0",
     "pytest": "9.2.0",
 }
+FRONTEND_PINS = {
+    "next": "16.5.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.0.2",
+    "@playwright/test": "1.65.1",
+}
 
 
 def check_pins() -> None:
@@ -49,8 +58,28 @@ def check_openapi() -> None:
     frozen = json.loads(
         (ROOT / "docs" / "fs1" / "contrato-openapi.json").read_text(encoding="utf-8")
     )
-    assert app.openapi() == frozen, "OpenAPI de FS1 cambió"
-    print("[ok] contrato OpenAPI de FS1 intacto")
+    current = app.openapi()
+    for path, operations in frozen["paths"].items():
+        assert current["paths"].get(path) == operations, f"Ruta FS1 cambió: {path}"
+    for name, schema in frozen["components"]["schemas"].items():
+        assert current["components"]["schemas"].get(name) == schema, f"Schema FS1 cambió: {name}"
+    assert "/panel/postulaciones" in current["paths"]
+    print("[ok] contrato OpenAPI de FS1 intacto y rutas FS3 añadidas")
+
+
+def check_frontend_pins() -> None:
+    package = json.loads((ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
+    actual = package["dependencies"] | package["devDependencies"]
+    assert {name: actual[name] for name in FRONTEND_PINS} == FRONTEND_PINS
+    lock = json.loads((ROOT / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
+    root = lock["packages"][""]
+    locked = root["dependencies"] | root["devDependencies"]
+    assert {name: locked[name] for name in FRONTEND_PINS} == FRONTEND_PINS
+    node = subprocess.run(["node", "--version"], check=True, capture_output=True, text=True).stdout.strip()
+    npm = subprocess.run(["npm.cmd", "--version"], check=True, capture_output=True, text=True).stdout.strip()
+    assert node == "v24.13.1", node
+    assert npm == "11.8.0", npm
+    print(f"[ok] frontend fijado: Node {node}, npm {npm}, Next {FRONTEND_PINS['next']}")
 
 
 def check_synthetic_data() -> None:
@@ -183,9 +212,83 @@ def run_tests() -> None:
     print("[ok] pruebas offline, Postgres y reto")
 
 
+def _npm(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["npm.cmd", "--prefix", "frontend", *arguments],
+        cwd=ROOT,
+        check=check,
+        text=True,
+    )
+
+
+def _wait_for(url: str, timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=1) as response:
+                if response.status < 500:
+                    return
+        except Exception:
+            time.sleep(0.25)
+    raise RuntimeError(f"Servidor no disponible: {url}")
+
+
+def _stop_tree(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is not None:
+        return
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+            check=False,
+            capture_output=True,
+        )
+    else:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+def check_frontend() -> None:
+    _npm("run", "typecheck")
+    _npm("run", "build")
+    print("[ok] TypeScript y next build")
+    creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    environment = dict(__import__("os").environ)
+    environment.update(
+        {
+            "CRIBA_MODEL_MODE": "fake",
+            "NEXT_PUBLIC_CRIBA_API_URL": "http://127.0.0.1:8000",
+        }
+    )
+    __import__("os").environ["CRIBA_TEST_SOFIA_PASSWORD"] = "sofia1234"
+    __import__("os").environ["CRIBA_TEST_MARCUS_PASSWORD"] = "marcus1234"
+    api = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "criba_intake.main:app", "--host", "127.0.0.1", "--port", "8000"],
+        cwd=ROOT,
+        env=environment,
+        creationflags=creationflags,
+    )
+    frontend = subprocess.Popen(
+        ["npm.cmd", "--prefix", "frontend", "run", "start"],
+        cwd=ROOT,
+        env=environment,
+        creationflags=creationflags,
+    )
+    try:
+        _wait_for("http://127.0.0.1:8000/health")
+        _wait_for("http://127.0.0.1:3000/postulaciones")
+        completed = _npm("run", "test:e2e", check=False)
+        if completed.returncode:
+            raise SystemExit(completed.returncode)
+    finally:
+        _stop_tree(frontend)
+        _stop_tree(api)
+    print("[ok] Playwright: panel, estados, aislamiento y reto")
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     check_pins()
+    check_frontend_pins()
     check_openapi()
     check_synthetic_data()
     check_no_tracked_secrets()
@@ -193,7 +296,8 @@ def main() -> None:
     check_postgres_and_seed()
     check_api_isolation()
     run_tests()
-    print("FS2 CHECK: VERDE")
+    check_frontend()
+    print("FS3 CHECK: VERDE")
 
 
 if __name__ == "__main__":

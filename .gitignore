@@ -7,6 +7,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!frontend/.env.local.example
 *clave*.txt
 *key*.txt
 local/
@@ -17,4 +18,7 @@ playwright-report/
 test-results/
 .cache/
 .coord/
+node_modules/
+.next/
+*.tsbuildinfo
 

@@ -1,6 +1,6 @@
 # Full Stack del AI Engineer
 
-Este repositorio acompaña los doce cursos del módulo. FS1 construye la API de **Criba Intake** y FS2 conserva su contrato HTTP mientras cambia la memoria efímera por PostgreSQL, SQLAlchemy 2.1 y migraciones Alembic. Criba Intake, Meridian Logistics, Northstar Health, `sofia`, `marcus`, Diana Ortiz y todos los CVs, correos, teléfonos, vacantes y credenciales son un **caso ficticio con datos sintéticos**.
+Este repositorio acompaña los doce cursos del módulo. FS1 construye la API de **Criba Intake**, FS2 añade PostgreSQL y FS3 incorpora un panel Next.js con carga, evidencia, streaming y pruebas de navegador. Criba Intake, Meridian Logistics, Northstar Health, `sofia`, `marcus`, Diana Ortiz y todos los CVs, correos, teléfonos, vacantes y credenciales son un **caso ficticio con datos sintéticos**.
 
 ## Instalación
 
@@ -10,7 +10,59 @@ La grabación y el lock usan Python `3.12.12` y uv `0.10.5`. No descargues otro 
 uv sync --frozen
 ```
 
-El modo de modelo predeterminado es falso, determinista y sin red. FS2 no llama a OpenAI.
+El modo de modelo predeterminado es falso, determinista y sin red. FS2 y FS3 no llaman a OpenAI.
+
+## FS3 · React, Next.js y streaming
+
+### Instalar el frontend
+
+La grabación usa Node.js `24.13.1` y npm `11.8.0`. Las dependencias están
+fijadas en `frontend/package-lock.json`. Playwright reutiliza Chromium build
+`1255` ya instalado: nunca descarga un navegador.
+
+```powershell
+$env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"
+npm --prefix frontend ci
+```
+
+### Levantar todo con un comando
+
+El script comprueba `criba-pg`, espera su healthcheck, migra, siembra y arranca
+FastAPI en `8000` y Next en `3000`. Al salir detiene API y frontend, pero deja
+Postgres arriba.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
+```
+
+Abre `http://127.0.0.1:3000/postulaciones`. El acceso docente usa HTTP Basic
+heredado; usuario y contraseña sólo viven en memoria del navegador. La URL
+pública de la API se configura con `frontend/.env.local.example` y no contiene
+secretos.
+
+### Pruebas y reto
+
+Con `dev.ps1` activo, las pruebas ordinarias excluyen el reto pendiente:
+
+```powershell
+npm --prefix frontend run typecheck
+$env:CRIBA_TEST_SOFIA_PASSWORD = "sofia1234"
+$env:CRIBA_TEST_MARCUS_PASSWORD = "marcus1234"
+npm --prefix frontend run test:e2e -- --grep-invert "corrige el puesto"
+```
+
+El check completo verifica pins Python/Node, migraciones, contrato FS1,
+aislamiento, pytest, TypeScript, `next build` y Playwright:
+
+```powershell
+uv run --frozen python scripts/check.py
+```
+
+En `fs3-final` sólo falla
+`frontend/tests/challenge/correct-field.spec.ts`: hay que añadir **Corregir
+campo**, enviar el `PATCH`, refrescar el perfil y conservar el 404 entre
+tenants. La referencia verde vive fuera de `main`, en la rama `solucion-fs3`
+y el tag `fs3-reto-solucion`.
 
 ## FS2 · PostgreSQL y migraciones
 
@@ -92,6 +144,11 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `db-s2` | repositorio SQLAlchemy, semillas, demos y check de FS2 |
 | `fs2-final` | reto FS2 preparado y rojo a propósito en `main` |
 | `fs2-reto-solucion` | solución de referencia verde, fuera de `main` |
+| `fs3-inicio` | mismo commit exacto que `fs2-final`, antes de integrar el reto FS2 |
+| `fe-s1` | App Router, árbol de componentes, read model y CORS explícito |
+| `fe-s2` | carga, evidencia, SSE, Playwright y reto preparado |
+| `fs3-final` | curso completo; rojo sólo en la prueba del reto FS3 |
+| `fs3-reto-solucion` | corrección de campo persistente y check verde, en `solucion-fs3` |
 
 ## API que se enseña / API de legado
 
@@ -109,6 +166,14 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | pgvector como extensión de Postgres | tratar pgvector como base independiente |
 | `client.responses.parse(..., text_format=CandidateProfile)` | Chat Completions con parseo manual |
 | Pydantic v2: `model_validate`, `model_dump`, `field_validator` | v1: `parse_obj`, `.dict()`, `@validator` |
+| Next App Router: `app/`, `layout.tsx`, `page.tsx` | Pages Router: `pages/`, `_app`, `getServerSideProps` |
+| Server Component por defecto y frontera pequeña con `use client` | convertir toda la app en Client Component |
+| props inmutables, estado mínimo y `useState` | mutar props o duplicar estado derivado |
+| `fetch`, `response.ok`, `ReadableStream`, `AbortController` | XHR, omitir 4xx/5xx o usar `EventSource` sin Basic |
+| SSE `meta/delta/error/done`; éxito sólo tras `done` | tratar cualquier cierre de socket como éxito |
+| CORS con origen, métodos y headers explícitos | `allow_origins=["*"]` con credenciales |
+| Playwright por rol y auto-wait | selectores CSS frágiles y sleeps fijos |
+| `npm ci`, lock y pins exactos | rangos flotantes durante una grabación |
 
 ## Estructura
 
@@ -117,6 +182,8 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 - `src/criba_intake/repositories/`: contrato, memoria heredada y `SQLAlchemyRepository`.
 - `src/criba_intake/demos/`: demos FS1 y generadores de evidencia FS2.
 - `data/fs1/`: tres CVs sintéticos y su oro determinista.
+- `data/fs3/evidence.json`: fragmentos sintéticos por hash y campo.
+- `frontend/`: App Router, componentes, cliente API y pruebas Playwright.
 - `tests/`: pruebas unitarias, HTTP, Postgres y reto.
 - `scripts/check.py`: contrato ejecutable completo del curso.
 - `docs/fs1/`: OpenAPI congelado que FS2 conserva.
