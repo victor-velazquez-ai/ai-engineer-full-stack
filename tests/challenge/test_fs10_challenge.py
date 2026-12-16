@@ -12,7 +12,7 @@ pytestmark = [pytest.mark.challenge, pytest.mark.fs10_challenge]
 def test_recorded_extraction_challenge(
     recorded_client: TestClient,
     recorded_provider: RecordedModelProvider,
-    sofia_auth: tuple[str, str],
+    sofia_auth,
 ) -> None:
     response = recorded_client.post(
         "/cvs/cv-meridian-diana/extracciones", auth=sofia_auth
@@ -36,7 +36,7 @@ def test_recorded_extraction_challenge(
 def test_invalid_json_challenge(
     recorded_client: TestClient,
     recorded_provider: RecordedModelProvider,
-    sofia_auth: tuple[str, str],
+    sofia_auth,
 ) -> None:
     recorded_provider.select("invalid-json.txt")
 

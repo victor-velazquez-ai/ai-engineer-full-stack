@@ -11,7 +11,7 @@ def test_health_is_public(client) -> None:
 def test_missing_credentials_is_401(client) -> None:
     response = client.get("/cvs/cv-meridian-diana", headers={"X-Request-ID": "test-401"})
     assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Basic"
+    assert response.headers["www-authenticate"] == "Bearer"
     assert response.json()["code"] == "authentication_required"
 
 

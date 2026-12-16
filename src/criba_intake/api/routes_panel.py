@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Path
 
 from criba_intake.api.dependencies import get_repository
 from criba_intake.api.errors import AppError
-from criba_intake.core.security import RecruiterPrincipal, get_principal
+from criba_intake.core.security import RecruiterPrincipal, WritePrincipalDependency, get_principal
 from criba_intake.domain.models import (
     CandidateProfile,
     ErrorResponse,
@@ -41,7 +41,7 @@ async def correct_extraction_field(
     correction: FieldCorrection,
     extraction_id: Annotated[str, Path(pattern=r"^ext-[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=100)],
     field: Annotated[str, Path(pattern=FIELD_PATTERN)],
-    principal: Annotated[RecruiterPrincipal, Depends(get_principal)],
+    principal: WritePrincipalDependency,
     repository: Annotated[Repository, Depends(get_repository)],
 ) -> CandidateProfile:
     value = correction.value

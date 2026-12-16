@@ -84,7 +84,7 @@ def _value_type(value: Any) -> str:
 
 
 def test_frontend_manifest_matches_pydantic_openapi_and_response(
-    client: TestClient, sofia_auth: tuple[str, str]
+    client: TestClient, sofia_auth
 ) -> None:
     manifest = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
     pydantic_schema = PanelApplicationRead.model_json_schema()

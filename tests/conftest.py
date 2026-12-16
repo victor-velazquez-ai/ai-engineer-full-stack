@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from criba_intake.api.dependencies import get_model_provider, get_repository, reset_dependencies
 from criba_intake.core.config import Settings
+from criba_intake.core.security import get_key_ring, user_by_name
 from criba_intake.main import app
 from criba_intake.providers.fake import FakeModelProvider
 from criba_intake.repositories.memory import MemoryRepository
@@ -80,11 +81,27 @@ def recorded_client(client_factory, recorded_provider: RecordedModelProvider):
         yield test_client
 
 
-@pytest.fixture
-def sofia_auth() -> tuple[str, str]:
-    return ("sofia", "sofia1234")
+class BearerAuth:
+    def __init__(self, username: str) -> None:
+        user = user_by_name(username)
+        assert user is not None
+        self.token = get_key_ring().issue(user)
+
+    def __call__(self, request):
+        request.headers["Authorization"] = f"Bearer {self.token}"
+        return request
 
 
 @pytest.fixture
-def marcus_auth() -> tuple[str, str]:
-    return ("marcus", "marcus1234")
+def sofia_auth() -> BearerAuth:
+    return BearerAuth("sofia")
+
+
+@pytest.fixture
+def marcus_auth() -> BearerAuth:
+    return BearerAuth("marcus")
+
+
+@pytest.fixture
+def read_only_auth() -> BearerAuth:
+    return BearerAuth("solo_lectura")

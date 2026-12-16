@@ -8,7 +8,7 @@ from tests.support.recorded_provider import RecordedModelProvider
 def test_recorded_extraction_is_201_and_calls_provider_once(
     recorded_client: TestClient,
     recorded_provider: RecordedModelProvider,
-    sofia_auth: tuple[str, str],
+    sofia_auth,
 ) -> None:
     response = recorded_client.post(
         "/cvs/cv-meridian-diana/extracciones", auth=sofia_auth
@@ -31,7 +31,7 @@ def test_recorded_extraction_is_201_and_calls_provider_once(
 def test_invalid_recording_is_sanitized_502(
     recorded_client: TestClient,
     recorded_provider: RecordedModelProvider,
-    sofia_auth: tuple[str, str],
+    sofia_auth,
 ) -> None:
     recorded_provider.select("invalid-json.txt")
 

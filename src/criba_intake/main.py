@@ -8,6 +8,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from criba_intake.api.errors import install_error_handlers
+from criba_intake.api.routes_auth import router as auth_router
 from criba_intake.api.routes_cvs import router as cvs_router
 from criba_intake.api.routes_health import router as health_router
 from criba_intake.api.routes_jobs import router as jobs_router
@@ -40,6 +41,25 @@ class RequestContextMiddleware:
         await self.app(scope, receive, send_with_request_id)
 
 
+class SecurityHeadersMiddleware:
+    """Cabeceras seguras que también cubren errores y preflight."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "no-referrer"
+                if scope.get("path", "").startswith("/simulacion/idp"):
+                    headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Criba Intake API",
@@ -56,7 +76,9 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
         expose_headers=["X-Request-ID"],
     )
+    app.add_middleware(SecurityHeadersMiddleware)
     install_error_handlers(app)
+    app.include_router(auth_router)
     app.include_router(health_router)
     app.include_router(cvs_router)
     app.include_router(vacancies_router)
