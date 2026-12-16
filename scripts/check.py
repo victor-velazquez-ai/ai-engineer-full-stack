@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.metadata
+import io
 import json
 import os
 import subprocess
@@ -13,6 +14,9 @@ import urllib.request
 from pathlib import Path
 
 import psycopg
+import pytest
+from alembic import command as alembic_command
+from alembic.config import Config as AlembicConfig
 from fastapi.testclient import TestClient
 
 from criba_intake.db import database_url
@@ -124,14 +128,11 @@ def check_no_tracked_secrets() -> None:
 
 
 def _run_alembic(*arguments: str, capture: bool = False) -> str:
-    result = subprocess.run(
-        [PYTHON, "-m", "alembic", *arguments],
-        cwd=ROOT / "frontend",
-        check=True,
-        text=True,
-        capture_output=capture,
-    )
-    return result.stdout + result.stderr if capture else ""
+    output = io.StringIO()
+    config = AlembicConfig(str(ROOT / "alembic.ini"), stdout=output)
+    action, *action_arguments = arguments
+    getattr(alembic_command, action)(config, *action_arguments)
+    return output.getvalue() if capture else ""
 
 
 def check_migration_chain() -> None:
@@ -206,11 +207,9 @@ def check_api_isolation() -> None:
 
 
 def run_tests() -> None:
-    completed = subprocess.run(
-        [PYTHON, "-m", "pytest", "-m", "not live", "-q"], cwd=ROOT, check=False
-    )
-    if completed.returncode:
-        raise SystemExit(completed.returncode)
+    completed = pytest.main(["-m", "not live", "-q", str(ROOT / "tests")])
+    if completed:
+        raise SystemExit(completed)
     print("[ok] pruebas offline, Postgres y reto")
 
 
