@@ -253,6 +253,10 @@ try {
         "reto" {
             Invoke-WatchedCommand "python" @("scripts/check.py", "--solo-reto") $neutralRoot
             Invoke-WatchedCommand "docker" @("compose", "build", "api") $neutralRoot
+            $frontendRam = Add-RamSample
+            if ($frontendRam -ge 70.0) {
+                throw "RAM $frontendRam %: el build real de Next sólo empieza por debajo de 70 %."
+            }
             Invoke-WatchedCommand "docker" @("compose", "--profile", "reto", "build", "frontend") $neutralRoot
             Invoke-WatchedCommand "docker" @("compose", "--profile", "reto", "up", "-d", "--wait", "--no-build") $neutralRoot
             Invoke-WatchedCommand "powershell" @("-NoProfile", "-Command", "(Invoke-WebRequest http://127.0.0.1:3000/postulaciones -UseBasicParsing).StatusCode") $neutralRoot
