@@ -499,7 +499,7 @@ def scenario_retry(capture: Capture) -> None:
     )
     state = LocalState(failures={"job-042": 3})
     with LocalServer(state):
-        _start_runtime(capture)
+        _start_runtime(capture, api=False)
         DramatiqBatchBroker().enqueue(job_id, ["job-042", "job-043"], "meridian-logistics")
         job = _wait_job(capture, job_id, timeout=30)
         events = asyncio.run(_events(job_id))
