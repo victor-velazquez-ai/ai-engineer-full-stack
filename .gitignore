@@ -16,4 +16,5 @@ cost-ledger.jsonl
 playwright-report/
 test-results/
 .cache/
+.coord/
 

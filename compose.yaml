@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    environment:
+      POSTGRES_DB: criba
+      POSTGRES_USER: criba
+      POSTGRES_PASSWORD: criba
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - criba_pgdata:/var/lib/postgresql
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U criba -d criba"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+volumes:
+  criba_pgdata:
+
