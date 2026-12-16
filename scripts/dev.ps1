@@ -35,12 +35,12 @@ $api = $null
 $frontend = $null
 try {
     $api = Start-Process -FilePath $uv -ArgumentList @(
-        "run", "--frozen", "python", "-m", "uvicorn",
-        "criba_intake.main:app", "--host", "127.0.0.1", "--port", "8000"
+        "run", "--frozen", "python", "-m", "criba_intake.server"
     ) -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru
-    $frontend = Start-Process -FilePath "npm.cmd" -ArgumentList @(
-        "--prefix", "frontend", "run", "dev"
-    ) -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru
+    $frontend = Start-Process -FilePath "node.exe" -ArgumentList @(
+        (Join-Path $repoRoot "frontend\node_modules\next\dist\bin\next"),
+        "dev", "--hostname", "127.0.0.1"
+    ) -WorkingDirectory (Join-Path $repoRoot "frontend") -WindowStyle Hidden -PassThru
     Write-Host "Criba Intake listo: http://127.0.0.1:3000/postulaciones"
     Write-Host "Presiona Ctrl+C para detener API y Next. Postgres permanecerá arriba."
     while (-not $api.HasExited -and -not $frontend.HasExited) { Start-Sleep -Seconds 1 }

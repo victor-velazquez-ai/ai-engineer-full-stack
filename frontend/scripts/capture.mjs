@@ -1,6 +1,6 @@
 import { chromium } from "@playwright/test";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, all) => {
@@ -10,6 +10,8 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, inde
 const repo = resolve(import.meta.dirname, "..", "..");
 const outRoot = resolve(String(args["out-root"] ?? join(repo, "..", "..", "..", "..", "video-studio", "assets", "fe-es")));
 const python = join(repo, ".venv", "Scripts", "python.exe");
+const frontendPort = Number(args.port ?? 3100);
+const frontendUrl = `http://127.0.0.1:${frontendPort}`;
 const startedAt = Date.now();
 const logs = [];
 const packages = ["fe-1-1", "fe-1-2", "fe-1-3", "fe-1-4", "fe-2-1", "fe-2-2", "fe-2-3", "fe-2-4"];
@@ -30,12 +32,13 @@ function run(command, commandArgs, options = {}) {
     cwd: repo,
     encoding: "utf8",
     env: { ...process.env, FORCE_COLOR: "1", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1", ...options.env },
+    shell: process.platform === "win32" && command.toLowerCase().endsWith(".cmd"),
     ...options,
   });
 }
 
 function plain(text) {
-  return text.replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, "");
+  return String(text ?? "").replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, "");
 }
 
 function waitFor(url, timeoutMs = 30000) {
@@ -54,17 +57,23 @@ function waitFor(url, timeoutMs = 30000) {
 }
 
 function stopTree(child) {
-  if (!child || child.exitCode !== null) return;
-  if (process.platform === "win32") run("taskkill", ["/PID", String(child.pid), "/T", "/F"], { env: { FORCE_COLOR: "0" } });
-  else child.kill("SIGTERM");
+  if (!child) return;
+  try { child.kill("SIGTERM"); } catch {}
+  if (process.platform === "win32" && child.exitCode === null) run("taskkill", ["/PID", String(child.pid), "/T", "/F"], { env: { FORCE_COLOR: "0" } });
 }
 
 async function login(page) {
-  await page.goto("http://127.0.0.1:3000/postulaciones");
+  await page.goto(`${frontendUrl}/postulaciones`);
   await page.getByLabel("Usuario").fill("sofia");
   await page.getByLabel("Contraseña").fill("sofia1234");
   await page.getByRole("button", { name: "Entrar al panel" }).click();
-  await page.getByRole("heading", { name: "Postulaciones" }).waitFor();
+  try {
+    await page.getByRole("heading", { name: "Postulaciones" }).waitFor();
+  } catch (error) {
+    const visibleText = await page.locator("body").innerText();
+    log(`Diagnóstico de login: ${visibleText.replace(/\s+/g, " ").slice(0, 500)}`);
+    throw error;
+  }
 }
 
 function convertVideo(raw, targetBase, startSeconds, durationSeconds) {
@@ -79,7 +88,20 @@ function convertVideo(raw, targetBase, startSeconds, durationSeconds) {
   return { webm: finalWebm, mp4: finalMp4, duration_seconds: Number(durationSeconds.toFixed(2)) };
 }
 
-async function recordClip(browser, directory, name, prepare, action, holdMs = 7000) {
+async function recordClip(browser, directory, name, prepare, action, holdMs = 9000) {
+  const existingWebm = join(directory, `${name}.webm`);
+  const existingMp4 = join(directory, `${name}.mp4`);
+  if (existsSync(existingWebm) && existsSync(existingMp4)) {
+    const probe = run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", existingMp4]);
+    const duration = Number(Number(plain(probe.stdout).trim()).toFixed(2));
+    if (duration >= 8) {
+      log(`${name}: reanudado, ${duration}s, webm + H.264 ya verificados`);
+      return { webm: existingWebm, mp4: existingMp4, duration_seconds: duration };
+    }
+    rmSync(existingWebm, { force: true });
+    rmSync(existingMp4, { force: true });
+    log(`${name}: ${duration}s era menor al mínimo; se vuelve a grabar`);
+  }
   const rawDir = join(repo, ".cache", "capture-video", `${name}-${Date.now()}`);
   mkdirSync(rawDir, { recursive: true });
   const contextStarted = Date.now();
@@ -92,7 +114,7 @@ async function recordClip(browser, directory, name, prepare, action, holdMs = 70
   const clipStarted = Date.now();
   await action(page);
   await page.waitForTimeout(holdMs);
-  const duration = Math.max(8, (Date.now() - clipStarted) / 1000);
+  const duration = Math.max(9.5, (Date.now() - clipStarted) / 1000);
   const video = page.video();
   await context.close();
   const raw = await video.path();
@@ -121,6 +143,7 @@ function packageMetadata(id, files, keyValues, clipData = []) {
     files,
     clips: clipData,
     key_values: keyValues,
+    capture_frontend_url: frontendUrl,
     simulation: id === "fe-2-2" ? ["fallo-reintento: respuesta 503 interceptada y rotulada en metadatos"] : [],
   };
 }
@@ -142,11 +165,16 @@ try {
   writeFileSync(join(dirs["fe-1-3"], "command.txt"), "npm --prefix frontend run build\n", "utf8");
   if (build.status !== 0) throw new Error(`next build falló: ${plain(build.stderr)}`);
 
-  const env = { ...process.env, CRIBA_MODEL_MODE: "fake", CRIBA_DATABASE_URL: "postgresql+psycopg://criba:criba@127.0.0.1:55432/criba", CRIBA_CORS_ORIGINS: "http://127.0.0.1:3000,http://localhost:3000", NEXT_PUBLIC_CRIBA_API_URL: "http://127.0.0.1:8000" };
-  api = spawn(python, ["-m", "uvicorn", "criba_intake.main:app", "--host", "127.0.0.1", "--port", "8000"], { cwd: repo, env, stdio: "ignore", windowsHide: true });
-  frontend = spawn("npm.cmd", ["--prefix", "frontend", "run", "start"], { cwd: repo, env, stdio: "ignore", windowsHide: true });
+  const env = { ...process.env, CRIBA_MODEL_MODE: "fake", CRIBA_DATABASE_URL: "postgresql+psycopg://criba:criba@127.0.0.1:55432/criba", CRIBA_CORS_ORIGINS: `http://127.0.0.1:${frontendPort}`, NEXT_PUBLIC_CRIBA_API_URL: "http://127.0.0.1:8000" };
+  api = spawn(python, ["-m", "criba_intake.server"], { cwd: repo, env, stdio: "inherit", windowsHide: true });
+  frontend = spawn(process.execPath, [join(repo, "frontend", "node_modules", "next", "dist", "bin", "next"), "start", "--hostname", "127.0.0.1", "-p", String(frontendPort)], {
+    cwd: join(repo, "frontend"),
+    env,
+    stdio: "inherit",
+    windowsHide: true,
+  });
   await waitFor("http://127.0.0.1:8000/health");
-  await waitFor("http://127.0.0.1:3000/postulaciones");
+  await waitFor(`${frontendUrl}/postulaciones`);
   browser = await chromium.launch({ headless: true, slowMo: 180 });
 
   const stillContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
@@ -191,7 +219,7 @@ try {
     await page.route("**/resumen/stream", async (route) => {
       if (fail) {
         fail = false;
-        await route.fulfill({ status: 503, headers: { "content-type": "application/json", "x-request-id": "request-simulacion" }, body: JSON.stringify({ message: "SIMULACIÓN · fallo preparado" }) });
+        await route.fulfill({ status: 503, headers: { "content-type": "application/json", "x-request-id": "request-simulacion", "access-control-allow-origin": frontendUrl, "access-control-expose-headers": "X-Request-ID" }, body: JSON.stringify({ message: "SIMULACIÓN · fallo preparado" }) });
       } else await route.continue();
     });
   }, async (page) => {
@@ -204,7 +232,7 @@ try {
   });
 
   log("Ejecutando Playwright real sin el reto pendiente");
-  const tests = run("npm.cmd", ["--prefix", "frontend", "run", "test:e2e", "--", "--grep-invert", "corrige el puesto"], { env: { CRIBA_TEST_SOFIA_PASSWORD: "sofia1234", CRIBA_TEST_MARCUS_PASSWORD: "marcus1234" } });
+  const tests = run("npm.cmd", ["--prefix", "frontend", "run", "test:e2e", "--", "--grep-invert", "corrige el puesto"], { env: { CRIBA_FRONTEND_URL: frontendUrl, CRIBA_TEST_SOFIA_PASSWORD: "sofia1234", CRIBA_TEST_MARCUS_PASSWORD: "marcus1234" } });
   writeFileSync(join(dirs["fe-2-3"], "stdout.ansi"), `${tests.stdout}${tests.stderr}`, "utf8");
   writeFileSync(join(dirs["fe-2-3"], "stdout.txt"), plain(`${tests.stdout}${tests.stderr}`), "utf8");
   writeFileSync(join(dirs["fe-2-3"], "command.txt"), "npm --prefix frontend run test:e2e -- --grep-invert \"corrige el puesto\"\n", "utf8");

@@ -124,7 +124,7 @@ def check_no_tracked_secrets() -> None:
 def _run_alembic(*arguments: str, capture: bool = False) -> str:
     result = subprocess.run(
         [sys.executable, "-m", "alembic", *arguments],
-        cwd=ROOT,
+        cwd=ROOT / "frontend",
         check=True,
         text=True,
         capture_output=capture,
@@ -259,23 +259,34 @@ def check_frontend() -> None:
             "NEXT_PUBLIC_CRIBA_API_URL": "http://127.0.0.1:8000",
         }
     )
+    frontend_port = __import__("os").environ.get("CRIBA_CHECK_FRONTEND_PORT", "3000")
+    frontend_url = f"http://127.0.0.1:{frontend_port}"
+    __import__("os").environ["CRIBA_FRONTEND_URL"] = frontend_url
     __import__("os").environ["CRIBA_TEST_SOFIA_PASSWORD"] = "sofia1234"
     __import__("os").environ["CRIBA_TEST_MARCUS_PASSWORD"] = "marcus1234"
     api = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "criba_intake.main:app", "--host", "127.0.0.1", "--port", "8000"],
+        [sys.executable, "-m", "criba_intake.server"],
         cwd=ROOT,
         env=environment,
         creationflags=creationflags,
     )
     frontend = subprocess.Popen(
-        ["npm.cmd", "--prefix", "frontend", "run", "start"],
-        cwd=ROOT,
+        [
+            "node",
+            str(ROOT / "frontend" / "node_modules" / "next" / "dist" / "bin" / "next"),
+            "start",
+            "--hostname",
+            "127.0.0.1",
+            "-p",
+            frontend_port,
+        ],
+        cwd=ROOT / "frontend",
         env=environment,
         creationflags=creationflags,
     )
     try:
         _wait_for("http://127.0.0.1:8000/health")
-        _wait_for("http://127.0.0.1:3000/postulaciones")
+        _wait_for(f"{frontend_url}/postulaciones")
         completed = _npm("run", "test:e2e", check=False)
         if completed.returncode:
             raise SystemExit(completed.returncode)
