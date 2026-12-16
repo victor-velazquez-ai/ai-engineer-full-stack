@@ -1820,7 +1820,7 @@ def check_fs9_challenge() -> None:
 # FS12 · Documento de diseño: Markdown y biblioteca estándar. Nada aquí usa red ni servicios.
 FS12_DIR = Path("docs") / "diseno"
 FS12_RETO = FS12_DIR / "reto.md"
-FS12_EXAMPLES = ("plantilla.md", "caso-criba.md")
+FS12_EXAMPLES = ("plantilla.md", "caso-criba.md", "caso-rag.md")
 FS12_SECTIONS = (
     "Requisitos",
     "Supuestos",
@@ -1854,11 +1854,27 @@ FS12_SPACE = r"[ \t ]*"
 FS12_MONEY = re.compile(rf"US\${FS12_SPACE}({FS12_NUMBER})")
 FS12_LATENCY = re.compile(rf"(?<![\w.,/$-])(?:{FS12_NUMBER}){FS12_SPACE}(?:ms|s|min)(?!\w)")
 FS12_DASHES = frozenset({"—", "–", "-"})
+# Unidades que convierten un número del texto en una cantidad que debe estar en ## Números.
+FS12_UNITS = (
+    "ms", "s", "min", "h", "días", "día", "tokens", "token", "tókenes", "tóken", "%",
+    "GB", "MB", "KB", "vCPU", "CV/día", "CV/s", "CV", "/s", "/min", "/día", "/mes", "/h",
+    "RPM", "TPM", "MTok", "millones", "empresas", "consultas", "peticiones", "llamadas",
+    "borradores", "extracciones", "pasajes", "candidatos", "reclutadores", "trabajadores",
+)
+FS12_QUANTITY = re.compile(
+    rf"US\${FS12_SPACE}(?P<money>{FS12_NUMBER})"
+    rf"|(?<![\w.,/$-])(?P<number>{FS12_NUMBER}){FS12_SPACE}"
+    rf"(?P<unit>{'|'.join(map(re.escape, sorted(FS12_UNITS, key=len, reverse=True)))})(?!\w)"
+)
+FS12_MODEL_FAILURE = re.compile(
+    r"modelo|proveedor|429|demasiadas peticiones|límite de tasa|respuesta inválida", re.I
+)
+FS12_TRADEOFF = re.compile(r"ganamos:\s*(?P<win>.*?)\s*pagamos:\s*(?P<pay>.*)", re.I | re.S)
 
 
 def _fs12_plain(cell: str) -> str:
-    """Texto sin Markdown decorativo."""
-    return re.sub(r"[*_`]", "", cell).strip()
+    """Texto sin Markdown decorativo y con los espacios colapsados."""
+    return " ".join(re.sub(r"[*_`]", "", cell).split())
 
 
 def fs12_sections(text: str) -> tuple[list[str], dict[str, list[str]]]:
@@ -1973,6 +1989,63 @@ def fs12_normalized(text: str) -> str:
 
 def fs12_fingerprint(text: str) -> str:
     return hashlib.sha256(fs12_normalized(text).encode("utf-8")).hexdigest()
+
+
+def _fs12_key(raw: str, money: bool) -> tuple[str, str]:
+    """Clave comparable de una cifra: 2,000 y 2000 son iguales; US$2 y 2 s no."""
+    return ("US$" if money else "n", str(Decimal(raw.replace(",", "")).normalize()))
+
+
+def fs12_registered(rows: list[list[str]]) -> set[tuple[str, str]]:
+    """Cifras registradas como valor en ## Números."""
+    keys: set[tuple[str, str]] = set()
+    for row in rows:
+        value, unit = row[1], row[2]
+        money = [found.group(1) for found in FS12_MONEY.finditer(value)]
+        if money:
+            keys |= {_fs12_key(raw, True) for raw in money}
+        else:
+            in_dollars = _fs12_plain(unit).startswith("US$")
+            keys |= {_fs12_key(raw, in_dollars) for raw in re.findall(FS12_NUMBER, value)}
+    return keys
+
+
+def fs12_text_quantities(text: str) -> list[tuple[str, tuple[str, str]]]:
+    """Cantidades con unidad fuera de ## Números, sin comentarios ni URL: (texto, clave)."""
+    kept: list[str] = []
+    inside = False
+    for line in FS12_COMMENT.sub("", text).splitlines():
+        if line.startswith(("# ", "## ")):
+            inside = line.startswith("## ") and line[3:].strip() == "Números"
+        if not inside:
+            kept.append(line)
+    body = FS12_URL.sub(" ", "\n".join(kept))
+    found = []
+    for match in FS12_QUANTITY.finditer(body):
+        money = match.group("money")
+        raw = money if money is not None else match.group("number")
+        found.append((" ".join(match.group().split()), _fs12_key(raw, money is not None)))
+    return found
+
+
+def fs12_tradeoffs(lines: list[str]) -> list[str]:
+    """Viñetas de primer nivel con Ganamos y Pagamos, ambos con contenido."""
+    bullets: list[str] = []
+    following = False
+    for line in lines:
+        if re.match(r"[-*+]\s+", line):
+            bullets.append(line)
+            following = True
+        elif following and line[:1] in (" ", "\t") and line.strip():
+            bullets[-1] += " " + line.strip()
+        elif line.strip():
+            following = False
+    valid = []
+    for bullet in bullets:
+        found = FS12_TRADEOFF.search(_fs12_plain(bullet))
+        if found and re.search(r"\w", found["win"]) and re.search(r"\w", found["pay"]):
+            valid.append(bullet)
+    return valid
 
 
 def _fs12_structure(headings: list[str], sections: dict[str, list[str]]) -> str | None:
@@ -2103,6 +2176,32 @@ def fs12_errors(text: str, examples: Mapping[str, str]) -> dict[str, str]:
         total = None if problem else _fs12_total_problem(rows)
         if total:
             errors["total"] = total
+    if "Números" in usable and _fs12_rows(usable, "Números")[1] is None:
+        registered = fs12_registered(_fs12_rows(usable, "Números")[0])
+        loose: list[str] = []
+        for shown, key in fs12_text_quantities(text):
+            if key not in registered and shown not in loose:
+                loose.append(shown)
+        if loose:
+            errors["cifras"] = (
+                f"cantidades fuera de ## Números: {_fs12_quote(loose)}; regístralas con unidad y procedencia"
+            )
+    if "Plan de falla" in usable:
+        rows, problem = _fs12_rows(usable, "Plan de falla")
+        if problem is None and not any(FS12_MODEL_FAILURE.search(_fs12_plain(row[0])) for row in rows):
+            problem = (
+                "## Plan de falla necesita una fila del modelo o del proveedor: "
+                "demasiadas peticiones, proveedor caído o respuesta inválida"
+            )
+        if problem:
+            errors["falla del modelo"] = problem
+    if "Compensaciones" in usable:
+        count = len(fs12_tradeoffs(usable["Compensaciones"]))
+        if count < 2:
+            errors["compensaciones"] = (
+                f"hay {count} {'compensación' if count == 1 else 'compensaciones'} "
+                "con **Ganamos:** y **Pagamos:**; se necesitan al menos dos"
+            )
     return errors
 
 
@@ -2131,14 +2230,174 @@ def _fs12_report(text: str, examples: Mapping[str, str]) -> list[str]:
     docente = sum(1 for row in numbers if "ejemplo docente" in _fs12_plain(row[3]).lower())
     budget = fs12_table(sections["Presupuesto por petición"])[1]
     total = budget[-1]
+    failures = fs12_table(sections["Plan de falla"])[1]
+    model = sum(1 for row in failures if FS12_MODEL_FAILURE.search(_fs12_plain(row[0])))
+    tradeoffs = len(fs12_tradeoffs(sections["Compensaciones"]))
     return [
         f"[ok] estructura: {len(FS12_SECTIONS)} secciones en orden, ninguna vacía",
         f"[ok] números: {len(numbers)} filas con unidad "
         f"({len(numbers) - docente} con URL y fecha, {docente} ejemplo docente)",
         f"[ok] presupuesto: {len(budget) - 1} pasos y total "
         f"{_fs12_plain(total[1])} · {_fs12_plain(total[2])}",
+        f"[ok] cifras del texto: {len(fs12_text_quantities(text))} con unidad, todas en ## Números",
+        f"[ok] plan de falla: {len(failures)} filas, {model} del modelo o del proveedor",
+        f"[ok] compensaciones: {tradeoffs} con Ganamos y Pagamos",
         f"[ok] distinto de {', '.join(examples)}",
     ]
+
+
+FS12_MUTATIONS = (
+    "seccion-faltante",
+    "fila-sin-procedencia",
+    "cifra-sin-registro",
+    "sin-falla-del-modelo",
+    "documento-vacio",
+    "copia-de-ejemplo",
+    "cambio-vacio",
+    "assert-true",
+)
+
+
+def _fs12_span(lines: list[str], title: str) -> tuple[int, int]:
+    for start, line in enumerate(lines):
+        if line.startswith("## ") and line[3:].strip() == title:
+            end = next(
+                (index for index in range(start + 1, len(lines)) if lines[index].startswith(("# ", "## "))),
+                len(lines),
+            )
+            return start, end
+    raise AssertionError(f"Mutante FS12 no aplicable: falta ## {title}")
+
+
+def _fs12_data_rows(lines: list[str], title: str) -> list[int]:
+    """Índices de las filas de datos de la primera tabla de una sección."""
+    start, end = _fs12_span(lines, title)
+    block: list[int] = []
+    for index in range(start + 1, end):
+        if lines[index].strip().startswith("|"):
+            block.append(index)
+        elif block:
+            break
+    if len(block) < 3:
+        raise AssertionError(f"Mutante FS12 no aplicable: ## {title} sin filas")
+    return block[2:]
+
+
+def _fs12_cosmetic(text: str) -> str:
+    """El mismo contenido con otro formato: espacios dobles, cursivas y espacios al final."""
+    changed = []
+    for line in text.splitlines():
+        if line.startswith("#") or not line.strip():
+            changed.append(line)
+        elif line[:1] in (" ", "\t", "|", "-", ">") or line[:1].isdigit():
+            changed.append(line.replace(" ", "  ") + "  ")
+        else:
+            changed.append(f"_{line.strip()}_  ")
+    return "\n".join(changed) + "\n"
+
+
+def fs12_mutate(text: str, mutation: str, examples: Mapping[str, str]) -> str:
+    """Mutante de un documento válido: check.py lo aplica al reto; las pruebas, a un caso."""
+    lines = text.splitlines()
+    if mutation == "seccion-faltante":
+        start, end = _fs12_span(lines, "Métricas")
+        del lines[start:end]
+    elif mutation == "fila-sin-procedencia":
+        first = _fs12_data_rows(lines, "Números")[0]
+        cells = (_fs12_cells(lines[first]) + [""] * 4)[:4]
+        lines[first] = "| " + " | ".join(cells[:3]) + " |  |"
+    elif mutation == "cifra-sin-registro":
+        _, sections = fs12_sections(text)
+        table = fs12_table(sections.get("Números", []))
+        registered = fs12_registered(table[1]) if table else set()
+        value = 987
+        while _fs12_key(str(value), False) in registered:
+            value += 1
+        end = _fs12_span(lines, "Supuestos")[1]
+        lines[end:end] = [f"- Cada pico extra suma {value} ms.", ""]
+    elif mutation == "sin-falla-del-modelo":
+        rows = _fs12_data_rows(lines, "Plan de falla")
+        model = [
+            index for index in rows if FS12_MODEL_FAILURE.search(_fs12_plain(_fs12_cells(lines[index])[0]))
+        ]
+        if not model:
+            raise AssertionError("Mutante FS12 no aplicable: no hay falla del modelo")
+        for index in reversed(model):
+            del lines[index]
+    elif mutation == "documento-vacio":
+        lines = [line for line in lines if line.startswith("#")]
+    elif mutation in {"copia-de-ejemplo", "cambio-vacio"}:
+        cases = sorted(name for name in examples if name != "plantilla.md")
+        if not cases:
+            raise AssertionError("Mutante FS12 no aplicable: no hay casos de ejemplo")
+        if mutation == "copia-de-ejemplo":
+            return examples[cases[0]]
+        return _fs12_cosmetic(examples[cases[-1]])
+    else:
+        raise AssertionError(f"Mutante FS12 desconocido: {mutation}")
+    return "\n".join(lines) + "\n"
+
+
+def fs12_challenge_is_substantive(source: str) -> bool:
+    """La prueba del reto pasa el documento por el verificador y revisa sus conceptos."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    assertions = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    trivial = any(
+        isinstance(assertion.test, ast.Constant)
+        or (isinstance(assertion.test, ast.Name) and assertion.test.id in {"True", "False", "None"})
+        for assertion in assertions
+    )
+    required = (
+        "reto.md",
+        "fs12_errors",
+        "fs12_examples",
+        "streaming",
+        "tiempo al primer token",
+        "límite de tasa",
+        "Plan de falla",
+    )
+    forbidden = ("pytest.skip", "pytest.xfail", "pytest.mark.skip")
+    return (
+        len(assertions) >= 8
+        and not trivial
+        and all(item in source for item in required)
+        and not any(item in source for item in forbidden)
+    )
+
+
+def _run_fs12_challenge(cwd: Path) -> subprocess.CompletedProcess[str]:
+    environment = dict(os.environ)
+    python_paths = [str(cwd / "src"), str(cwd)]
+    if environment.get("PYTHONPATH"):
+        python_paths.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    return subprocess.run(
+        [
+            PYTHON,
+            "-m",
+            "pytest",
+            "tests/challenge/test_fs12_challenge.py",
+            "-q",
+            "--tb=line",
+            "--color=no",
+            "-p",
+            "no:cacheprovider",
+            "-o",
+            "addopts=",
+            "--noconftest",
+        ],
+        cwd=cwd,
+        env=environment,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
 
 
 def check_fs12_challenge(argument: str | None = None) -> None:
@@ -2168,6 +2427,45 @@ def check_fs12_challenge(argument: str | None = None) -> None:
         raise SystemExit(1)
     for line in _fs12_report(text, examples):
         print(line)
+    if path != default:
+        print("[aviso] ruta propia: sólo el verificador; pruebas y mutantes usan docs/diseno/reto.md")
+        print("[reto FS12] verde")
+        return
+
+    challenge = Path("tests") / "challenge" / "test_fs12_challenge.py"
+    if not (ROOT / challenge).is_file() or not fs12_challenge_is_substantive(
+        (ROOT / challenge).read_text(encoding="utf-8")
+    ):
+        print("[reto FS12] rojo: la prueba del reto debe pasar el documento por el verificador")
+        raise SystemExit(1)
+    correct = _run_fs12_challenge(ROOT)
+    if correct.returncode:
+        print(correct.stdout.rstrip())
+        print("[reto FS12] rojo: las pruebas del reto siguen en rojo")
+        raise SystemExit(correct.returncode)
+    print("[ok] pruebas del reto FS12 en verde")
+
+    for mutation in FS12_MUTATIONS:
+        with tempfile.TemporaryDirectory(prefix=f"criba-fs12-{mutation}-") as temporary:
+            copy_root = Path(temporary) / "ai-engineer-full-stack"
+            _copy_for_mutation(copy_root)
+            if mutation == "assert-true":
+                (copy_root / challenge).write_text("def test_vacio():\n    assert True\n", encoding="utf-8")
+                substantive = fs12_challenge_is_substantive((copy_root / challenge).read_text(encoding="utf-8"))
+                caught = [] if substantive else ["prueba trivial"]
+                by_tests = not substantive
+            else:
+                mutated = fs12_mutate(text, mutation, examples)
+                (copy_root / FS12_RETO).write_text(mutated, encoding="utf-8")
+                caught = list(fs12_errors(mutated, examples))
+                by_tests = _run_fs12_challenge(copy_root).returncode != 0
+        if not (caught and by_tests):
+            print(
+                f"[reto FS12] rojo: el mutante {mutation} sobrevive "
+                f"(verificador={bool(caught)}, pruebas={by_tests})"
+            )
+            raise SystemExit(1)
+        print(f"[ok] mutante muerto: {mutation} · {', '.join(caught)}")
     print("[reto FS12] verde")
 
 
