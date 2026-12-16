@@ -13,6 +13,51 @@ uv sync --frozen
 El modo de modelo predeterminado es falso, determinista y sin red. FS2, FS3 y
 FS10 no llaman a OpenAI.
 
+## FS5 · procesos asíncronos, colas y trabajos largos
+
+FS5 acepta un lote con `202 Accepted`, devuelve `job_id`, `status_url` y
+`events_url`, y entrega a Dramatiq sólo referencias a CVs. Redis es el broker y
+el estado efímero de las demos; `async_jobs` en Postgres es la verdad durable de
+integración. Ni Redis ni Dramatiq prometen exactamente una vez: la llave
+`sha256(tenant|vacante|sha256_del_archivo)` y la restricción única protegen el
+efecto frente a una redelivery.
+
+Levanta únicamente Redis, luego la API y el trabajador en terminales separadas:
+
+```powershell
+docker compose up -d redis
+$env:CRIBA_REDIS_URL = "redis://127.0.0.1:56379/0"
+$env:CRIBA_JOB_STORE = "redis"
+python -m uvicorn criba_intake.main:app --host 127.0.0.1 --port 8000
+python -m dramatiq criba_intake.jobs.actors --processes 1 --threads 4
+```
+
+El proveedor limitante de las demostraciones es local y está rotulado
+**SIMULACIÓN**: devuelve un 429 real con `Retry-After`; el actor espera con
+backoff exponencial y jitter, reintenta dos veces y deja el agotado en la cola
+de fallidos. Los 500 PDFs generados por el comando siguiente son **CVs
+SINTÉTICOS** del **CASO FICTICIO** y usan correos `example.com`:
+
+```powershell
+python scripts/generate_fs5_batch.py --seed 505 --count 500 --out .cache/fs5-batch
+python -m pytest -m "not postgres and not live" -q
+```
+
+### Reto FS5
+
+En `fs5-final`, completa `tests/challenge/test_fs5_challenge.py`: dos cargas del
+mismo archivo, tenant y vacante deben devolver el mismo trabajo, reservar una
+sola vez e invocar al proveedor una sola vez. El verificador rechaza pruebas
+vacías, `assert True` y comprobar únicamente el id; además mata tres mutantes en
+copias temporales: llave aleatoria, reserva no atómica y doble envío.
+
+```powershell
+python scripts/check.py --solo-reto
+```
+
+La solución vive fuera de `main`, en `solucion-fs5`, tag
+`fs5-reto-solucion`. Al terminar una demo, usa `docker compose stop redis`.
+
 ## FS10 · pytest, dobles y contratos
 
 FS10 agrega una red rápida alrededor del código heredado. Las grabaciones de
@@ -261,6 +306,11 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `git-s2` | reto FS4, verificador mutante y demos reproducibles |
 | `fs4-final` | curso completo; rojo sólo en el reto FS4 |
 | `fs4-reto-solucion` | resolución verde con ambos lados y PR completo, fuera de `main` |
+| `fs5-inicio` | FS4 resuelto antes de introducir la cola |
+| `asy-s1` | contrato 202, Redis/Dramatiq, estado y lote sintético |
+| `asy-s2` | 429, reintentos, fallidos, idempotencia, SSE y webhook firmado |
+| `fs5-final` | FS5 completo; rojo sólo en la prueba del reto FS5 |
+| `fs5-reto-solucion` | prueba robusta y tres mutantes muertos, en `solucion-fs5` |
 
 ## API que se enseña / API de legado
 
@@ -285,6 +335,9 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | SSE `meta/delta/error/done`; éxito sólo tras `done` | tratar cualquier cierre de socket como éxito |
 | CORS con origen, métodos y headers explícitos | `allow_origins=["*"]` con credenciales |
 | Playwright por rol y auto-wait | selectores CSS frágiles y sleeps fijos |
+| Dramatiq 2.2.1 + Redis como broker; actor idempotente | Celery (frecuente en vacantes, sin soporte Windows oficial) |
+| backoff exponencial con jitter, `Retry-After` y cola de fallidos | RQ y arq como alternativas; reintentos sin máximo |
+| polling o SSE para el cliente; webhook HMAC para otro sistema | WebSocket cuando sólo se necesita servidor→cliente |
 | `npm ci`, lock y pins exactos | rangos flotantes durante una grabación |
 | funciones `test_*`, `assert` y `pytest.raises` | `unittest.TestCase` y `self.assert*` |
 | fixtures con `yield` en `conftest.py` | `setUp`/`tearDown` duplicados |

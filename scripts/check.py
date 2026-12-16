@@ -31,6 +31,7 @@ PYTHON = os.environ.get("UV_PYTHON", sys.executable)
 MODEL_KEY_PREFIX = "OPENAI_" + "API_KEY="
 PINS = {
     "alembic": "1.20.1",
+    "dramatiq": "2.2.1",
     "fastapi": "0.168.1",
     "httpx": "0.29.0",
     "openai": "3.69.1",
@@ -40,6 +41,7 @@ PINS = {
     "psycopg-pool": "3.3.4",
     "pydantic": "2.14.4",
     "python-multipart": "0.0.34",
+    "redis": "8.2.1",
     "sqlalchemy": "2.1.10",
     "uvicorn": "0.57.0",
     "pytest": "9.2.0",
@@ -358,6 +360,94 @@ def _apply_fs4_mutation(copy_root: Path, mutation: str) -> None:
     raise AssertionError(f"Mutante FS4 desconocido: {mutation}")
 
 
+def _run_fs5_challenge(cwd: Path) -> subprocess.CompletedProcess[str]:
+    environment = dict(os.environ)
+    python_paths = [str(cwd / "src"), str(cwd)]
+    if environment.get("PYTHONPATH"):
+        python_paths.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    environment["CRIBA_MODEL_MODE"] = "fake"
+    return subprocess.run(
+        [
+            PYTHON,
+            "-m",
+            "pytest",
+            "tests/challenge/test_fs5_challenge.py",
+            "-q",
+            "--tb=short",
+            "--color=no",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=cwd,
+        env=environment,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+
+
+def _apply_fs5_mutation(copy_root: Path, mutation: str) -> None:
+    if mutation == "llave-aleatoria":
+        _replace_once(
+            copy_root / "src" / "criba_intake" / "jobs" / "models.py",
+            '    return hashlib.sha256(material).hexdigest()\n',
+            '    return hashlib.sha256(material + os.urandom(16)).hexdigest()\n',
+        )
+        models = copy_root / "src" / "criba_intake" / "jobs" / "models.py"
+        models.write_text(models.read_text(encoding="utf-8").replace("import hashlib\n", "import hashlib\nimport os\n"), encoding="utf-8")
+        return
+    if mutation == "reserva-no-atomica":
+        _replace_once(
+            copy_root / "src" / "criba_intake" / "jobs" / "store.py",
+            "            existing_id = self._by_key.get(unique)\n",
+            "            existing_id = None  # SIMULACIÓN: se perdió la reserva atómica\n",
+        )
+        return
+    if mutation == "doble-envio":
+        _replace_once(
+            copy_root / "src" / "criba_intake" / "api" / "routes_jobs.py",
+            "    if created:\n        broker.enqueue(reserved.id, proposed.cv_ids, principal.tenant_id)\n",
+            "    if True:  # SIMULACIÓN: reenvía incluso el duplicado\n        broker.enqueue(reserved.id, proposed.cv_ids, principal.tenant_id)\n",
+        )
+        return
+    raise AssertionError(f"Mutante FS5 desconocido: {mutation}")
+
+
+def check_fs5_challenge() -> None:
+    challenge = ROOT / "tests" / "challenge" / "test_fs5_challenge.py"
+    source = challenge.read_text(encoding="utf-8")
+    forbidden = ("pytest.skip", "assert True", "pass\n")
+    if any(item in source for item in forbidden) or source.count("assert ") < 4:
+        print("[reto FS5] rojo: prueba dos cargas, llave estable, una reserva y una invocación")
+        raise SystemExit(1)
+    required = ("idempotency_key", "broker.messages", "first", "second")
+    if not all(item in source for item in required):
+        print("[reto FS5] rojo: devolver sólo el mismo id no demuestra idempotencia")
+        raise SystemExit(1)
+
+    correct = _run_fs5_challenge(ROOT)
+    if correct.returncode:
+        print(correct.stdout.rstrip())
+        print("[reto FS5] rojo: completa la prueba de idempotencia")
+        raise SystemExit(correct.returncode)
+
+    mutations = ("llave-aleatoria", "reserva-no-atomica", "doble-envio")
+    for mutation in mutations:
+        with tempfile.TemporaryDirectory(prefix=f"criba-fs5-{mutation}-") as temporary:
+            copy_root = Path(temporary) / "ai-engineer-full-stack"
+            _copy_for_mutation(copy_root)
+            _apply_fs5_mutation(copy_root, mutation)
+            mutated = _run_fs5_challenge(copy_root)
+        if mutated.returncode == 0:
+            raise AssertionError(f"El reto FS5 no detectó el mutante: {mutation}")
+        print(f"[ok] mutante muerto: {mutation} · SIMULACIÓN")
+    print("[ok] FS5: llave, reserva atómica y un solo efecto verificados")
+
+
 def check_fs4_challenge() -> None:
     markers = ("<<<<<<<", "=======", ">>>>>>>")
     tracked = (ROOT / "src" / "criba_intake" / "review_checks.py").read_text(encoding="utf-8")
@@ -477,9 +567,9 @@ def check_frontend() -> None:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     if "--solo-reto" in sys.argv[1:]:
-        # Sólo el reto activo de FS4: corre sin Postgres, Node ni navegador.
-        check_fs4_challenge()
-        print("FS4 RETO: VERDE")
+        # Sólo el reto activo de FS5: corre sin Postgres, Node ni navegador.
+        check_fs5_challenge()
+        print("FS5 RETO: VERDE")
         return
     check_pins()
     check_frontend_pins()
@@ -493,7 +583,8 @@ def main() -> None:
     check_frontend()
     check_fs10_challenge()
     check_fs4_challenge()
-    print("FS4 CHECK: VERDE")
+    check_fs5_challenge()
+    print("FS5 CHECK: VERDE")
 
 
 if __name__ == "__main__":
