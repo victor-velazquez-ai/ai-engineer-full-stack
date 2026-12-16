@@ -24,7 +24,7 @@ def test_capturador_usa_ruta_neutral_proyecto_y_limites_ram() -> None:
     assert '$env:COMPOSE_PROJECT_NAME = "criba"' in CAPTURE
     assert "$initialRam -ge 84.0" in CAPTURE
     assert "$ram -ge 86.0" in CAPTURE
-    assert "$frontendRam -ge 70.0" in CAPTURE
+    assert "$frontendRam -ge 82.0" in CAPTURE
     assert "Assert-ContainerOwnership \"criba-pg\"" in CAPTURE
     assert "Assert-ContainerOwnership \"criba-redis\"" in CAPTURE
     assert "finally {" in CAPTURE

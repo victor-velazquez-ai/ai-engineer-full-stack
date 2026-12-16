@@ -271,8 +271,10 @@ try {
             Invoke-WatchedCommand "python" @("scripts/check.py", "--solo-reto") $neutralRoot
             Invoke-WatchedCommand "docker" @("compose", "build", "api") $neutralRoot
             $frontendRam = Add-RamSample
-            if ($frontendRam -ge 70.0) {
-                throw "RAM $frontendRam %: el build real de Next sólo empieza por debajo de 70 %."
+            # Docker Desktop corre con un tope de memoria: el build de Next sólo crece dentro de ese tope.
+            # Empezar bajo 82 % deja margen antes del aborto ordenado a 86 %.
+            if ($frontendRam -ge 82.0) {
+                throw "RAM $frontendRam %: el build real de Next sólo empieza por debajo de 82 %."
             }
             Invoke-WatchedCommand "docker" @("compose", "--profile", "reto", "build", "frontend") $neutralRoot
             Invoke-WatchedCommand "docker" @("compose", "--profile", "reto", "up", "-d", "--wait", "--no-build") $neutralRoot
