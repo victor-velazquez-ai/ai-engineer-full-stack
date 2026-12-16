@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 import urllib.request
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import psycopg
@@ -1060,6 +1060,474 @@ def fs9_inventory_errors(inventory: object, root: Path | None = None) -> list[st
     return errors
 
 
+FS9_DATE = "2026-12-16"
+FS9_PRICE_UNITS = frozenset(
+    {
+        "hora",
+        "vCPU-segundo",
+        "GB-segundo",
+        "GB-mes",
+        "GB",
+        "1,000 solicitudes",
+        "millón de solicitudes",
+        "10,000 llamadas",
+        "secreto-mes",
+        "alarma-mes",
+        "presupuesto-mes",
+        "millón de tókenes",
+    }
+)
+FS9_UNIT_FAMILIES = ("hora", "GB-mes", "solicitud", "tóken")
+_FS9_FARGATE = "https://aws.amazon.com/fargate/pricing/"
+_FS9_S3 = "https://aws.amazon.com/s3/pricing/"
+_FS9_SQS = "https://aws.amazon.com/sqs/pricing/"
+_FS9_SECRETS = "https://aws.amazon.com/secrets-manager/pricing/"
+_FS9_CLOUDWATCH = "https://aws.amazon.com/cloudwatch/pricing/"
+_FS9_BEDROCK = "https://aws.amazon.com/bedrock/pricing/"
+# Tarifas unitarias verificadas del ledger del curso (us-east-1, 16-dic-2026). Lo demás es ejemplo docente.
+# Bedrock: Claude Sonnet 5.5, US East (N. Virginia), inferencia entre regiones Geo/In-Region.
+FS9_LEDGER_PRICES = (
+    (_FS9_FARGATE, "vCPU-segundo", Decimal("0.000011244")),
+    (_FS9_FARGATE, "GB-segundo", Decimal("0.000001235")),
+    ("https://aws.amazon.com/ecr/pricing/", "GB-mes", Decimal("0.10")),
+    (_FS9_S3, "GB-mes", Decimal("0.023")),
+    (_FS9_S3, "1,000 solicitudes", Decimal("0.005")),
+    (_FS9_S3, "1,000 solicitudes", Decimal("0.0004")),
+    (_FS9_SQS, "millón de solicitudes", Decimal("0")),
+    (_FS9_SQS, "millón de solicitudes", Decimal("0.40")),
+    (_FS9_SECRETS, "secreto-mes", Decimal("0.40")),
+    (_FS9_SECRETS, "10,000 llamadas", Decimal("0.05")),
+    (_FS9_CLOUDWATCH, "GB", Decimal("0.50")),
+    (_FS9_CLOUDWATCH, "alarma-mes", Decimal("0.10")),
+    ("https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/", "presupuesto-mes", Decimal("0")),
+    (_FS9_BEDROCK, "millón de tókenes", Decimal("2.20")),
+    (_FS9_BEDROCK, "millón de tókenes", Decimal("11.00")),
+)
+# Claude en Bedrock se factura por AWS Marketplace, bajo el proveedor del modelo y no bajo
+# Amazon Bedrock: un presupuesto filtrado por servicio no lo vería.
+FS9_BUDGET_FILTERS = frozenset(
+    {"CostFilters", "FilterExpression", "cost_filters", "filters", "filter", "service", "services"}
+)
+FS9_WHOLE_ACCOUNT = (
+    "el presupuesto cubre toda la cuenta, sin filtro por servicio: Claude en Bedrock "
+    "se factura por AWS Marketplace bajo el proveedor del modelo"
+)
+FS9_TEMPLATE_TYPES = {
+    "AWS::IAM::Role": 2,
+    "AWS::SQS::Queue": 2,
+    "AWS::S3::Bucket": 1,
+    "AWS::CloudWatch::Alarm": 1,
+    "AWS::Budgets::Budget": 1,
+}
+FS9_ROLES = {"ApiTaskRole": "api", "WorkerTaskRole": "worker"}
+FS9_CENT = Decimal("0.01")
+
+
+def _fs9_number(value: object) -> Decimal | None:
+    if isinstance(value, bool) or not isinstance(value, (int, Decimal)):
+        return None
+    return Decimal(value)
+
+
+def _fs9_strings(value: object):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield str(key)
+            yield from _fs9_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _fs9_strings(item)
+    elif isinstance(value, str):
+        yield value
+
+
+def fs9_formula(formula: str, values: dict[str, Decimal]) -> Decimal:
+    """Evalúa una fórmula de supuestos: sólo nombres, números y + - * /."""
+
+    def walk(node: ast.AST) -> Decimal:
+        if isinstance(node, ast.Expression):
+            return walk(node.body)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+            left, right = walk(node.left), walk(node.right)
+            if isinstance(node.op, ast.Add):
+                return left + right
+            if isinstance(node.op, ast.Sub):
+                return left - right
+            if isinstance(node.op, ast.Mult):
+                return left * right
+            return left / right
+        if isinstance(node, ast.Constant) and _fs9_number(node.value) is not None:
+            return Decimal(node.value)
+        if isinstance(node, ast.Name):
+            if node.id not in values:
+                raise ValueError(f"supuesto desconocido: {node.id}")
+            return values[node.id]
+        raise ValueError("fórmula no permitida")
+
+    return walk(ast.parse(formula, mode="eval"))
+
+
+def fs9_cost_plan_errors(plan: object) -> list[str]:
+    """Región, fecha, supuestos con unidades, fuentes o ejemplo docente, y total que cuadra."""
+    label = "cost-plan.json"
+    if not isinstance(plan, dict):
+        return [f"{label}: no es un objeto JSON"]
+    errors: list[str] = []
+    if plan.get("region") != FS9_REGION:
+        errors.append(f"{label}: la región debe ser {FS9_REGION}")
+    if plan.get("consulted_on") != FS9_DATE:
+        errors.append(f"{label}: la fecha de consulta debe ser {FS9_DATE}")
+    if plan.get("currency") != "USD":
+        errors.append(f"{label}: la moneda debe ser USD")
+    if "SIMULACIÓN" not in str(plan.get("evidence", "")):
+        errors.append(f"{label}: falta el rótulo SIMULACIÓN")
+    if any("ahorr" in text.lower() or "saving" in text.lower() for text in _fs9_strings(plan)):
+        errors.append(f"{label}: ningún campo promete ahorro")
+    if not plan.get("excluded"):
+        errors.append(f"{label}: lista lo que el plan no incluye en excluded")
+
+    values: dict[str, Decimal] = {}
+    assumptions = plan.get("assumptions")
+    if not isinstance(assumptions, list) or not assumptions:
+        errors.append(f"{label}: faltan los supuestos")
+        assumptions = []
+    for item in assumptions:
+        name = item.get("id") if isinstance(item, dict) else None
+        value = _fs9_number(item.get("value")) if isinstance(item, dict) else None
+        if not isinstance(name, str) or value is None or value < 0 or name in values:
+            errors.append(f"{label}: supuesto inválido o repetido: {item}")
+            continue
+        if not str(item.get("unit", "")).strip() or not str(item.get("description", "")).strip():
+            errors.append(f"{label}: el supuesto {name} necesita unidad y descripción")
+        values[name] = value
+    units = " ".join(str(item.get("unit", "")) for item in assumptions if isinstance(item, dict))
+    for family in FS9_UNIT_FAMILIES:
+        if family not in units:
+            errors.append(f"{label}: falta un supuesto con unidad {family}")
+
+    lines = plan.get("lines")
+    if not isinstance(lines, list) or not lines:
+        return [*errors, f"{label}: faltan las líneas de costo"]
+    total = Decimal("0")
+    seen: set[object] = set()
+    for line in lines:
+        if not isinstance(line, dict):
+            errors.append(f"{label}: cada línea debe ser un objeto")
+            continue
+        name = line.get("id")
+        where = f"{label}: {name}"
+        if name in seen:
+            errors.append(f"{where}: línea repetida")
+        seen.add(name)
+        unit = line.get("unit")
+        if unit not in FS9_PRICE_UNITS:
+            errors.append(f"{where}: unidad de cobro desconocida: {unit}")
+        quantity = _fs9_number(line.get("quantity"))
+        price = _fs9_number(line.get("unit_price_usd"))
+        subtotal = _fs9_number(line.get("subtotal_usd"))
+        if quantity is None or price is None or subtotal is None or quantity < 0 or price < 0:
+            errors.append(f"{where}: cantidad, precio y subtotal deben ser números")
+            continue
+        try:
+            expected_quantity = fs9_formula(str(line.get("formula", "")), values)
+        except (SyntaxError, ValueError, ArithmeticError) as exc:
+            errors.append(f"{where}: fórmula inválida: {exc}")
+        else:
+            if expected_quantity != quantity:
+                errors.append(
+                    f"{where}: la cantidad no sale de sus supuestos: {line.get('formula')} = {expected_quantity}, no {quantity}"
+                )
+        expected_subtotal = (quantity * price).quantize(FS9_CENT, rounding=ROUND_HALF_UP)
+        if subtotal != expected_subtotal:
+            errors.append(f"{where}: el subtotal debe ser {expected_subtotal}, no {subtotal}")
+        total += subtotal
+        source = line.get("price_source")
+        if (
+            not isinstance(source, dict)
+            or not str(source.get("url", "")).startswith("https://aws.amazon.com/")
+            or source.get("region") != FS9_REGION
+            or source.get("consulted_on") != FS9_DATE
+        ):
+            errors.append(f"{where}: el precio necesita URL oficial, región {FS9_REGION} y fecha {FS9_DATE}")
+            continue
+        example = line.get("ejemplo_docente")
+        if example is False:
+            if not any(
+                (source["url"], unit, price) == (url, ledger_unit, ledger_price)
+                for url, ledger_unit, ledger_price in FS9_LEDGER_PRICES
+            ):
+                errors.append(f"{where}: precio sin fuente verificada en el ledger; márcalo ejemplo_docente")
+        elif example is True:
+            if not str(line.get("note", "")).strip():
+                errors.append(f"{where}: un ejemplo docente necesita una nota que lo explique")
+        else:
+            errors.append(f"{where}: ejemplo_docente debe ser true o false")
+    declared = _fs9_number(plan.get("total_monthly_usd"))
+    if declared != total:
+        errors.append(f"{label}: el total no cuadra: los subtotales suman {total}, el plan dice {declared}")
+    return errors
+
+
+def _fs9_resources(template: object) -> dict[str, dict]:
+    resources = template.get("Resources") if isinstance(template, dict) else None
+    if not isinstance(resources, dict):
+        return {}
+    return {name: item for name, item in resources.items() if isinstance(item, dict)}
+
+
+def _fs9_props(template: object, name: str) -> dict:
+    properties = _fs9_resources(template).get(name, {}).get("Properties")
+    return properties if isinstance(properties, dict) else {}
+
+
+def _fs9_of_type(template: object, kind: str) -> dict[str, dict]:
+    return {
+        name: item.get("Properties") if isinstance(item.get("Properties"), dict) else {}
+        for name, item in _fs9_resources(template).items()
+        if item.get("Type") == kind
+    }
+
+
+def _fs9_dead_letter_name(template: object) -> object:
+    for properties in _fs9_of_type(template, "AWS::SQS::Queue").values():
+        redrive = properties.get("RedrivePolicy")
+        target = redrive.get("deadLetterTargetArn") if isinstance(redrive, dict) else None
+        reference = target.get("Fn::GetAtt") if isinstance(target, dict) else None
+        if isinstance(reference, list) and len(reference) == 2:
+            return _fs9_props(template, str(reference[0])).get("QueueName")
+    return None
+
+
+def _fs9_role_policy(template: object, logical_id: str) -> object:
+    policies = _fs9_props(template, logical_id).get("Policies")
+    if not isinstance(policies, list) or len(policies) != 1 or not isinstance(policies[0], dict):
+        return None
+    return policies[0].get("PolicyDocument")
+
+
+def fs9_template_errors(template: object, inventory: dict) -> list[str]:
+    """Plantilla mínima, no desplegada: forma exacta y políticas aprobadas."""
+    label = "template.json"
+    if not isinstance(template, dict):
+        return [f"{label}: no es un objeto JSON"]
+    errors: list[str] = []
+    if set(template) != {"AWSTemplateFormatVersion", "Description", "Resources"}:
+        errors.append(f"{label}: sólo lleva AWSTemplateFormatVersion, Description y Resources")
+    if template.get("AWSTemplateFormatVersion") != "2010-09-09":
+        errors.append(f"{label}: AWSTemplateFormatVersion debe ser 2010-09-09")
+    if "no desplegada" not in str(template.get("Description", "")).lower():
+        errors.append(f"{label}: la Description debe decir que está no desplegada")
+    resources = _fs9_resources(template)
+    if not resources:
+        return [*errors, f"{label}: faltan Resources"]
+    counts: dict[str, int] = {}
+    for item in resources.values():
+        kind = str(item.get("Type"))
+        counts[kind] = counts.get(kind, 0) + 1
+        if kind not in FS9_TEMPLATE_TYPES:
+            errors.append(f"{label}: recurso fuera de la plantilla mínima: {kind}")
+    if {kind: counts.get(kind, 0) for kind in FS9_TEMPLATE_TYPES} != FS9_TEMPLATE_TYPES:
+        errors.append(
+            f"{label}: se esperan dos roles, cola y cola de fallidos, un bucket, una alarma y un presupuesto"
+        )
+
+    arns = [
+        resource
+        for process in inventory["processes"].values()
+        for item in process["target"]
+        for resource in fs9_target_resources(item)
+    ]
+    buckets = {arn.split(":::", 1)[1].split("/", 1)[0] for arn in arns if arn.startswith("arn:aws:s3:::")}
+    queues = {arn.rsplit(":", 1)[1] for arn in arns if arn.startswith("arn:aws:sqs:")}
+    for properties in _fs9_of_type(template, "AWS::S3::Bucket").values():
+        if properties.get("BucketName") not in buckets:
+            errors.append(f"{label}: el bucket no es el del inventario")
+        block = properties.get("PublicAccessBlockConfiguration")
+        flags = ("BlockPublicAcls", "BlockPublicPolicy", "IgnorePublicAcls", "RestrictPublicBuckets")
+        if not isinstance(block, dict) or not all(block.get(flag) is True for flag in flags):
+            errors.append(f"{label}: el bucket debe bloquear todo acceso público")
+        if not properties.get("BucketEncryption"):
+            errors.append(f"{label}: el bucket debe declarar su cifrado")
+
+    main_queues = {
+        name: properties
+        for name, properties in _fs9_of_type(template, "AWS::SQS::Queue").items()
+        if "RedrivePolicy" in properties
+    }
+    if len(main_queues) != 1:
+        errors.append(f"{label}: una sola cola con RedrivePolicy hacia la cola de fallidos")
+    for name, properties in main_queues.items():
+        redrive = properties["RedrivePolicy"] if isinstance(properties["RedrivePolicy"], dict) else {}
+        reference = redrive.get("deadLetterTargetArn")
+        attribute = reference.get("Fn::GetAtt") if isinstance(reference, dict) else None
+        dead_letter = attribute[0] if isinstance(attribute, list) and attribute else None
+        if (
+            dead_letter == name
+            or resources.get(str(dead_letter), {}).get("Type") != "AWS::SQS::Queue"
+            or reference != {"Fn::GetAtt": [dead_letter, "Arn"]}
+        ):
+            errors.append(f"{label}: RedrivePolicy debe apuntar a la otra cola con Fn::GetAtt")
+        receives = _fs9_number(redrive.get("maxReceiveCount"))
+        if receives is None or receives < 1:
+            errors.append(f"{label}: maxReceiveCount debe ser un entero positivo")
+        if properties.get("QueueName") not in queues:
+            errors.append(f"{label}: la cola principal no es la del inventario")
+        visibility = _fs9_number(properties.get("VisibilityTimeout"))
+        if visibility is None or not 0 <= visibility <= 43200:
+            errors.append(f"{label}: VisibilityTimeout debe estar entre 0 y 43,200 segundos")
+
+    roles = _fs9_of_type(template, "AWS::IAM::Role")
+    if set(roles) != set(FS9_ROLES):
+        errors.append(f"{label}: los roles deben ser ApiTaskRole y WorkerTaskRole")
+    for logical_id, process in FS9_ROLES.items():
+        properties = roles.get(logical_id)
+        if properties is None:
+            continue
+        trust = json.dumps(properties.get("AssumeRolePolicyDocument", {}))
+        if '"ecs-tasks.amazonaws.com"' not in trust or '"sts:AssumeRole"' not in trust:
+            errors.append(f"{label}: {logical_id} debe confiar sólo en ecs-tasks.amazonaws.com")
+        if "ManagedPolicyArns" in properties:
+            errors.append(f"{label}: {logical_id} no usa ManagedPolicyArns; su política va escrita")
+        document = _fs9_role_policy(template, logical_id)
+        if document is None:
+            errors.append(f"{label}: {logical_id} necesita exactamente una política")
+            continue
+        errors += fs9_policy_errors(
+            document, fs9_approved_pairs(inventory, process), f"{label} {logical_id}"
+        )
+
+    dead_letter_name = _fs9_dead_letter_name(template)
+    for properties in _fs9_of_type(template, "AWS::CloudWatch::Alarm").values():
+        dimensions = properties.get("Dimensions")
+        if properties.get("Namespace") != "AWS/SQS" or dimensions != [
+            {"Name": "QueueName", "Value": dead_letter_name}
+        ]:
+            errors.append(f"{label}: la alarma vigila la cola de fallidos")
+    for properties in _fs9_of_type(template, "AWS::Budgets::Budget").values():
+        budget = properties.get("Budget") if isinstance(properties.get("Budget"), dict) else {}
+        limit = budget.get("BudgetLimit") if isinstance(budget.get("BudgetLimit"), dict) else {}
+        if budget.get("BudgetType") != "COST" or budget.get("TimeUnit") != "MONTHLY" or limit.get("Unit") != "USD":
+            errors.append(f"{label}: el presupuesto es de costo, mensual y en USD")
+        if set(budget) & FS9_BUDGET_FILTERS:
+            errors.append(f"{label}: {FS9_WHOLE_ACCOUNT}")
+        if not properties.get("NotificationsWithSubscribers"):
+            errors.append(f"{label}: el presupuesto necesita avisos con suscriptor")
+    return errors
+
+
+def fs9_template_file_errors(template: object, policies: dict[str, object]) -> list[str]:
+    """La plantilla lleva exactamente las políticas de infra/."""
+    errors: list[str] = []
+    for logical_id, process in FS9_ROLES.items():
+        if _fs9_role_policy(template, logical_id) != policies.get(process):
+            errors.append(
+                f"template.json: la política de {logical_id} no coincide con infra/{process}-policy.json"
+            )
+    return errors
+
+
+def _fs9_template_budget(template: object) -> dict[str, object]:
+    for properties in _fs9_of_type(template, "AWS::Budgets::Budget").values():
+        budget = properties.get("Budget") if isinstance(properties.get("Budget"), dict) else {}
+        limit = budget.get("BudgetLimit") if isinstance(budget.get("BudgetLimit"), dict) else {}
+        notifications = set()
+        for item in properties.get("NotificationsWithSubscribers") or []:
+            notification = item.get("Notification", {}) if isinstance(item, dict) else {}
+            notifications.add(
+                (notification.get("NotificationType"), _fs9_number(notification.get("Threshold")))
+            )
+        return {
+            "name": budget.get("BudgetName"),
+            "limit": _fs9_number(limit.get("Amount")),
+            "notifications": notifications,
+        }
+    return {}
+
+
+def _fs9_template_alarm(template: object) -> dict[str, object]:
+    for properties in _fs9_of_type(template, "AWS::CloudWatch::Alarm").values():
+        return {
+            "name": properties.get("AlarmName"),
+            "namespace": properties.get("Namespace"),
+            "metric": properties.get("MetricName"),
+            "queue": _fs9_dead_letter_name(template),
+            "statistic": properties.get("Statistic"),
+            "period_seconds": _fs9_number(properties.get("Period")),
+            "evaluation_periods": _fs9_number(properties.get("EvaluationPeriods")),
+            "threshold": _fs9_number(properties.get("Threshold")),
+            "comparison": properties.get("ComparisonOperator"),
+        }
+    return {}
+
+
+def fs9_cost_controls_errors(plan: object, template: object) -> list[str]:
+    """Presupuesto y alarma antes del primer despliegue, iguales a los de la plantilla."""
+    label = "cost-plan.json"
+    if not isinstance(plan, dict):
+        return [f"{label}: no es un objeto JSON"]
+    errors: list[str] = []
+    total = _fs9_number(plan.get("total_monthly_usd"))
+    budget = plan.get("budget")
+    if not isinstance(budget, dict) or not budget:
+        errors.append(f"{label}: falta el presupuesto")
+    else:
+        limit = _fs9_number(budget.get("limit_usd"))
+        if limit is None or limit <= 0:
+            errors.append(f"{label}: el presupuesto necesita limit_usd positivo")
+        elif total is not None and limit < total:
+            errors.append(f"{label}: el presupuesto (US${limit}) queda debajo del total estimado (US${total})")
+        if budget.get("type") != "COST" or budget.get("period") != "MONTHLY":
+            errors.append(f"{label}: el presupuesto es de costo (COST) y mensual (MONTHLY)")
+        if set(budget) & FS9_BUDGET_FILTERS:
+            errors.append(f"{label}: {FS9_WHOLE_ACCOUNT}")
+        notifications = budget.get("notifications")
+        if not isinstance(notifications, list) or not notifications:
+            errors.append(f"{label}: el presupuesto necesita avisos")
+            notifications = []
+        pairs = set()
+        for item in notifications:
+            kind = item.get("type") if isinstance(item, dict) else None
+            threshold = _fs9_number(item.get("threshold_percent")) if isinstance(item, dict) else None
+            if kind not in {"ACTUAL", "FORECASTED"} or threshold is None or not 0 < threshold <= 100:
+                errors.append(f"{label}: aviso inválido: {item}")
+                continue
+            if not str(item.get("subscriber", "")).endswith("@example.com"):
+                errors.append(f"{label}: el suscriptor del aviso debe ser ficticio (@example.com)")
+            if kind == "ACTUAL" and limit and total is not None and limit * threshold / 100 <= total:
+                errors.append(
+                    f"{label}: el aviso real del {threshold} % (US${limit * threshold / 100}) "
+                    f"salta con el gasto estimado (US${total}); sube el límite"
+                )
+            pairs.add((kind, threshold))
+        if notifications and "ACTUAL" not in {kind for kind, _ in pairs}:
+            errors.append(f"{label}: el presupuesto necesita un aviso por gasto real (ACTUAL)")
+        expected = _fs9_template_budget(template)
+        if expected and (
+            budget.get("name") != expected["name"]
+            or limit != expected["limit"]
+            or pairs != expected["notifications"]
+        ):
+            errors.append(f"{label}: el presupuesto no coincide con MonthlyBudget de template.json")
+    alarm = plan.get("alarm")
+    if not isinstance(alarm, dict) or not alarm:
+        errors.append(f"{label}: falta la alarma")
+    else:
+        threshold = _fs9_number(alarm.get("threshold"))
+        if alarm.get("namespace") != "AWS/SQS" or alarm.get("metric") != "ApproximateNumberOfMessagesVisible":
+            errors.append(f"{label}: la alarma mide mensajes visibles en SQS")
+        if threshold is None or threshold < 1:
+            errors.append(f"{label}: el umbral de la alarma debe ser al menos un mensaje")
+        if alarm.get("queue") != _fs9_dead_letter_name(template):
+            errors.append(f"{label}: la alarma vigila la cola de fallidos")
+        numeric = {"period_seconds", "evaluation_periods", "threshold"}
+        expected = _fs9_template_alarm(template)
+        if expected and {
+            key: _fs9_number(alarm.get(key)) if key in numeric else alarm.get(key) for key in expected
+        } != expected:
+            errors.append(f"{label}: la alarma no coincide con DeadLetterAlarm de template.json")
+    return errors
+
+
 def _fs9_documents(root: Path, names: tuple[str, ...]) -> tuple[dict[str, object], list[str]]:
     documents: dict[str, object] = {}
     errors: list[str] = []
@@ -1077,7 +1545,14 @@ def _fs9_documents(root: Path, names: tuple[str, ...]) -> tuple[dict[str, object
 def fs9_errors(root: Path) -> list[str]:
     """Todo el verificador FS9 sobre una raíz: la real o una copia mutante."""
     documents, errors = _fs9_documents(
-        root, ("access-inventory.json", "api-policy.json", "worker-policy.json")
+        root,
+        (
+            "access-inventory.json",
+            "api-policy.json",
+            "worker-policy.json",
+            "cost-plan.json",
+            "template.json",
+        ),
     )
     if errors:
         return errors
@@ -1085,20 +1560,43 @@ def fs9_errors(root: Path) -> list[str]:
     errors = fs9_inventory_errors(inventory, root)
     if errors:
         return errors  # sin inventario aprobado no hay contra qué comparar
-    for process in FS9_PROCESSES:
-        name = f"{process}-policy.json"
-        errors += fs9_policy_errors(documents[name], fs9_approved_pairs(inventory, process), name)
+    policies = {process: documents[f"{process}-policy.json"] for process in FS9_PROCESSES}
+    for process, policy in policies.items():
+        errors += fs9_policy_errors(
+            policy, fs9_approved_pairs(inventory, process), f"{process}-policy.json"
+        )
+    plan, template = documents["cost-plan.json"], documents["template.json"]
+    errors += fs9_cost_plan_errors(plan)
+    errors += fs9_cost_controls_errors(plan, template)
+    errors += fs9_template_errors(template, inventory)
+    errors += fs9_template_file_errors(template, policies)
     return errors
 
 
 def _fs9_report(root: Path) -> None:
-    inventory = fs9_read_json(root / "infra" / "access-inventory.json")
+    infra = root / "infra"
+    inventory = fs9_read_json(infra / "access-inventory.json")
     counts = ", ".join(
         f"{process} {len(inventory['processes'][process]['target'])}" for process in FS9_PROCESSES
     )
     print(f"[ok] inventario aprobado: permisos objetivo {counts}; observed sin AWS")
     for process in FS9_PROCESSES:
         print(f"[ok] {process}-policy.json: conjunto exacto acción/recurso, sin comodines")
+    plan = fs9_read_json(infra / "cost-plan.json")
+    examples = sum(1 for line in plan["lines"] if line["ejemplo_docente"])
+    print(
+        f"[ok] cost-plan.json: {plan['region']}, {plan['consulted_on']}, {len(plan['lines'])} líneas "
+        f"({len(plan['lines']) - examples} con fuente, {examples} ejemplo docente), "
+        f"total US${plan['total_monthly_usd']} al mes"
+    )
+    print(
+        f"[ok] presupuesto US${plan['budget']['limit_usd']} con avisos y alarma de {plan['alarm']['queue']}"
+    )
+    template = fs9_read_json(infra / "template.json")
+    print(
+        f"[ok] template.json: {len(template['Resources'])} recursos, no desplegada, "
+        "políticas iguales a infra/"
+    )
 
 
 def _run_fs9_challenge(cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -1149,10 +1647,14 @@ def _fs9_challenge_is_substantive(cwd: Path) -> bool:
         "worker-policy.json",
         "access-inventory.json",
         "sqs:DeleteMessage",
+        "cost-plan.json",
+        "template.json",
+        '"budget"',
+        '"alarm"',
     )
     forbidden = ("pytest.skip", "pytest.xfail")
     return (
-        len(assertions) >= 6
+        len(assertions) >= 12
         and not trivial
         and all(item in source for item in required)
         and not any(item in source for item in forbidden)
@@ -1207,6 +1709,27 @@ def _apply_fs9_mutation(copy_root: Path, mutation: str) -> None:
     if mutation in policy_mutations:
         _fs9_rewrite_json(worker, policy_mutations[mutation])
         return
+
+    def without(key: str):
+        def change(plan: dict) -> None:
+            if key not in plan:
+                raise AssertionError(f"Mutante FS9 no aplicable: falta {key}")
+            del plan[key]
+
+        return change
+
+    def empty_controls(plan: dict) -> None:
+        plan["budget"] = {}  # cambio vacío: la llave existe, el control no
+        plan["alarm"] = {}
+
+    plan_mutations = {
+        "sin-presupuesto": without("budget"),
+        "sin-alarma": without("alarm"),
+        "cambio-vacio": empty_controls,
+    }
+    if mutation in plan_mutations:
+        _fs9_rewrite_json(copy_root / "infra" / "cost-plan.json", plan_mutations[mutation])
+        return
     if mutation == "assert-true":
         challenge = copy_root / "tests" / "challenge" / "test_fs9_challenge.py"
         challenge.write_text("def test_vacio():\n    assert True\n", encoding="utf-8")
@@ -1220,6 +1743,9 @@ FS9_MUTATIONS = (
     "recurso-adicional",
     "permiso-ausente",
     "recurso-incorrecto",
+    "sin-presupuesto",
+    "sin-alarma",
+    "cambio-vacio",
     "assert-true",
 )
 
@@ -1285,7 +1811,7 @@ def check_fs9_challenge() -> None:
                 f"(verificador={by_verifier}, pruebas={by_tests})"
             )
         print(f"[ok] mutante muerto: {mutation} · SIMULACIÓN")
-    print("[ok] FS9: políticas exactas contra el inventario aprobado, sin comodines")
+    print("[ok] FS9: políticas exactas, plan con presupuesto y alarma, plantilla coherente")
 
 
 def check_fs6_challenge() -> None:

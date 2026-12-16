@@ -1,4 +1,4 @@
-"""Reto FS9: la política del trabajador es exactamente la aprobada.
+"""Reto FS9: política mínima del trabajador y plan de costos con presupuesto y alarma.
 
 Todo es JSON local: no hay cuenta, consola, CLI ni red de AWS (SIMULACIÓN).
 """
@@ -77,3 +77,32 @@ def test_el_trabajador_solo_lee_la_credencial_de_la_base() -> None:
 
     assert secrets == {resource for action, resource in _approved("worker") if action.startswith("secretsmanager:")}
     assert len(secrets) == 1
+
+
+def test_la_plantilla_usa_la_misma_politica_del_trabajador() -> None:
+    role = _load("template.json")["Resources"]["WorkerTaskRole"]["Properties"]
+
+    assert len(role["Policies"]) == 1
+    assert role["Policies"][0]["PolicyDocument"] == _load("worker-policy.json")
+
+
+def test_plan_de_costos_tiene_presupuesto_sobre_el_total() -> None:
+    plan = _load("cost-plan.json")
+    budget = plan.get("budget")
+    template = _load("template.json")["Resources"]["MonthlyBudget"]["Properties"]["Budget"]
+
+    assert budget, "falta el presupuesto"
+    assert budget["type"] == "COST" and budget["period"] == "MONTHLY"
+    assert budget["limit_usd"] >= plan["total_monthly_usd"]
+    assert budget["limit_usd"] == template["BudgetLimit"]["Amount"]
+    assert "ACTUAL" in {notification["type"] for notification in budget["notifications"]}
+
+
+def test_plan_de_costos_tiene_alarma_de_la_cola_de_fallidos() -> None:
+    alarm = _load("cost-plan.json").get("alarm")
+    resources = _load("template.json")["Resources"]
+
+    assert alarm, "falta la alarma"
+    assert alarm["queue"] == resources["JobsDeadLetterQueue"]["Properties"]["QueueName"]
+    assert alarm["metric"] == resources["DeadLetterAlarm"]["Properties"]["MetricName"]
+    assert alarm["threshold"] >= 1
