@@ -6,17 +6,14 @@
       "Effect": "Allow",
       "Action": [
         "sqs:ReceiveMessage",
-        "sqs:SendMessage"
+        "sqs:DeleteMessage"
       ],
       "Resource": "arn:aws:sqs:us-east-1:111122223333:criba-intake-cvs"
     },
     {
       "Sid": "LeeCvs",
       "Effect": "Allow",
-      "Action": [
-        "s3:GetObject",
-        "s3:PutObject"
-      ],
+      "Action": "s3:GetObject",
       "Resource": "arn:aws:s3:::criba-intake-cvs-111122223333/cvs/*"
     },
     {
