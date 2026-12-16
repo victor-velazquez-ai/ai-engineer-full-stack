@@ -22,14 +22,14 @@ def main() -> None:
         "database": database,
         "role": user,
         "binding": "localhost",
-        "data_path": ".cache/pgdata",
+        "storage": "volumen de Docker Compose",
     }
     stdout = "\n".join(
         [
             "POSTGRES LOCAL · ESTADO REAL",
             f"PostgreSQL {visible['postgres']} · pgvector {visible['pgvector']}",
             f"Base {database} · rol {user} · localhost",
-            "Datos en .cache/pgdata · sin llamadas de red",
+            "Datos en volumen de Docker Compose · sin llamadas externas",
         ]
     )
     write_capture(

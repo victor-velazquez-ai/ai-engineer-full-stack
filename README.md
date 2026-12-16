@@ -16,31 +16,33 @@ El modo de modelo predeterminado es falso, determinista y sin red. FS2 no llama 
 
 ### Levantar una sola base
 
-Para grabar o trabajar sin Docker, instala el extra ya fijado y conserva un solo servidor entre comandos:
+El camino reproducible del curso y de las capturas es Docker Compose. La imagen
+de PostgreSQL con pgvector está fijada por tag y digest, escucha sólo en
+`127.0.0.1:55432` y conserva los datos en un volumen:
 
 ```powershell
-uv run --frozen --extra recording-postgres python -m criba_intake.db up
-uv run --frozen --extra recording-postgres python -m criba_intake.db status
-uv run --frozen --extra recording-postgres python -m criba_intake.db down
-```
-
-El helper enlaza sólo a localhost, usa `.cache/pgdata`, un runtime local y dos locks entre procesos. Su salida muestra versiones y estado, nunca una URI con credenciales.
-
-Como alternativa reproducible para alumnos:
-
-```powershell
-docker compose up -d --wait
+uv run --frozen python -m criba_intake.db up
 $env:CRIBA_DATABASE_URL = "postgresql+psycopg://criba:criba@127.0.0.1:55432/criba"
+uv run --frozen python -m criba_intake.db status
 ```
 
-La imagen está fijada por tag y digest. Docker se explica en FS6; aquí sólo se usa como camino opcional.
+Al terminar, el helper ejecuta `docker compose down` sin borrar el volumen:
+
+```powershell
+uv run --frozen python -m criba_intake.db down
+```
+
+En Windows con Smart App Control o Device Guard, el `postgres.exe` descargado
+por servidores embebidos puede quedar bloqueado; por eso este repo no instala ni
+intenta ejecutar Postgres embebido. Docker se explica en FS6; aquí sólo usamos
+los comandos de Compose necesarios.
 
 ### Migrar, sembrar y ejecutar
 
 Con Postgres levantado:
 
 ```powershell
-uv run --frozen alembic upgrade head
+uv run --frozen python -m alembic upgrade head
 uv run --frozen python -m criba_intake.seed
 uv run --frozen fastapi dev src/criba_intake/main.py
 uv run --frozen pytest -m "not live and not challenge and not postgres"
@@ -50,7 +52,8 @@ Las revisiones son `0001_schema_base`, `0002_extraction_costs` y `0003_feedback_
 
 ### Demos de evidencia real
 
-Primero ejecuta `db up`, migra y siembra. Cada comando escribe un paquete trazable sin secretos:
+Primero ejecuta `db up`, define `CRIBA_DATABASE_URL`, migra y siembra. Cada
+comando escribe un paquete trazable sin secretos:
 
 ```powershell
 uv run --frozen python -m criba_intake.demos.db_1_1 --capture-dir <ruta-db-1-1>

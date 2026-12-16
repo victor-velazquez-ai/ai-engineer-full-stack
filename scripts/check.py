@@ -39,8 +39,10 @@ def check_pins() -> None:
     actual = {name: importlib.metadata.version(name) for name in PINS}
     assert actual == PINS, f"Pins distintos: {actual}"
     project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'recording-postgres = ["embedded-postgres==18.6.3"]' in project
-    print("[ok] pins instalados, incluido Postgres embebido opcional")
+    assert "embedded-postgres" not in project
+    compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+    assert "pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6" in compose
+    print("[ok] pins instalados y Compose fijado por digest")
 
 
 def check_openapi() -> None:
@@ -124,8 +126,8 @@ def check_postgres_and_seed() -> None:
         vector = connection.execute(
             "SELECT extversion FROM pg_extension WHERE extname = 'vector'"
         ).fetchone()[0]
-    assert server == "18.6", server
-    assert vector == "0.8.6", vector
+    assert server.startswith("18.7"), server
+    assert vector == "0.8.7", vector
     asyncio.run(seed_with_new_session())
     with psycopg.connect(_raw_database_url()) as connection:
         counts = dict(
@@ -182,6 +184,7 @@ def run_tests() -> None:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
     check_pins()
     check_openapi()
     check_synthetic_data()

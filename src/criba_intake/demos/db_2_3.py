@@ -14,6 +14,7 @@ def _run(*arguments: str) -> dict[str, object]:
         cwd=REPO_ROOT,
         check=False,
         text=True,
+        encoding="utf-8",
         capture_output=True,
     )
     return {
