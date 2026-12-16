@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from functools import lru_cache
+import os
 
 from fastapi import Depends
 
@@ -11,6 +12,7 @@ from criba_intake.providers.fake import FakeModelProvider
 from criba_intake.providers.openai_provider import OpenAIModelProvider
 from criba_intake.persistence.session import get_session_factory
 from criba_intake.repositories.base import Repository
+from criba_intake.repositories.memory import MemoryRepository
 from criba_intake.repositories.sqlalchemy import SQLAlchemyRepository
 
 
@@ -19,7 +21,15 @@ def get_settings() -> Settings:
     return Settings.from_env()
 
 
+@lru_cache
+def get_capture_repository() -> MemoryRepository:
+    return MemoryRepository(get_settings().data_dir)
+
+
 async def get_repository() -> AsyncIterator[Repository]:
+    if os.environ.get("CRIBA_REPOSITORY", "postgres").lower() == "memory":
+        yield get_capture_repository()
+        return
     async with get_session_factory()() as session:
         try:
             yield SQLAlchemyRepository(session)
@@ -50,3 +60,4 @@ ModelProviderDependency = Depends(get_model_provider, scope="lifespan")
 
 def reset_dependencies() -> None:
     get_settings.cache_clear()
+    get_capture_repository.cache_clear()

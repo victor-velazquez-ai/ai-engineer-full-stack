@@ -10,6 +10,7 @@ from dramatiq.middleware import CurrentMessage
 from redis.asyncio import Redis
 
 from criba_intake.jobs.store import RedisJobStore, event_for
+from criba_intake.jobs.notifications import deliver_webhook
 from criba_intake.providers.rate_limited import retry_wait_ms
 
 
@@ -31,37 +32,38 @@ def _retry_only_rate_limits(retries: int, exception: BaseException) -> bool:
 async def _update(job_id: str, cv_id: str, attempt: int, response_status: int, wait_ms: int | None) -> None:
     store = RedisJobStore(Redis.from_url(redis_url))
     try:
-        job = await store.get(job_id)
-        if job is None:
-            raise KeyError(job_id)
-        job.attempt = max(job.attempt, attempt)
-        job.provider_calls += 1
-        if response_status == 429:
-            job.last_error_code = "429"
-            if attempt < 3:
-                job.status = "waiting-retry"
-                await store.save(
-                    job,
-                    event_for(
+        async with store.client.lock(f"criba:job:{job_id}:lock", timeout=10, blocking_timeout=5):
+            job = await store.get(job_id)
+            if job is None:
+                raise KeyError(job_id)
+            job.attempt = max(job.attempt, attempt)
+            job.provider_calls += 1
+            if response_status == 429:
+                job.last_error_code = "429"
+                if attempt < 3:
+                    job.status = "waiting-retry"
+                    await store.save(
                         job,
-                        "retry-scheduled",
-                        cv_id=cv_id,
-                        wait_ms=wait_ms,
-                        simulation=True,
-                    ),
-                )
-            else:
-                job.failed += 1
-                job.status = "failed"
-                await store.save(
-                    job,
-                    event_for(job, "dead-lettered", cv_id=cv_id, simulation=True),
-                )
-            return
-        job.completed += 1
-        job.last_error_code = None
-        job.status = "succeeded" if job.completed + job.failed >= job.total else "running"
-        await store.save(job, event_for(job, "completed", cv_id=cv_id, simulation=True))
+                        event_for(
+                            job,
+                            "retry-scheduled",
+                            cv_id=cv_id,
+                            wait_ms=wait_ms,
+                            simulation=True,
+                        ),
+                    )
+                else:
+                    job.failed += 1
+                    job.status = "failed"
+                    await store.save(
+                        job,
+                        event_for(job, "dead-lettered", cv_id=cv_id, simulation=True),
+                    )
+                return
+            job.completed += 1
+            job.last_error_code = None
+            job.status = "succeeded" if job.completed + job.failed >= job.total else "running"
+            await store.save(job, event_for(job, "completed", cv_id=cv_id, simulation=True))
     finally:
         await store.aclose()
 
@@ -94,4 +96,12 @@ def process_cv(job_id: str, cv_id: str, tenant_id: str) -> None:
         raise ProviderRetriesExhausted("429 agotado; mensaje enviado a fallidos")
     response.raise_for_status()
     asyncio.run(_update(job_id, cv_id, attempt, response.status_code, None))
+    webhook_url = os.environ.get("CRIBA_WEBHOOK_URL")
+    if webhook_url:
+        delivered = deliver_webhook(
+            webhook_url,
+            {"event": "job.cv.completed", "job_id": job_id, "cv_id": cv_id},
+            os.environ.get("CRIBA_WEBHOOK_SECRET", "local-capture-secret"),
+        )
+        delivered.raise_for_status()
 
