@@ -355,7 +355,7 @@ def _wait_job(capture: Capture, job_id: str, timeout: float = 60) -> JobRecord:
     raise RuntimeError(f"Trabajo {job_id} no terminó")
 
 
-def _start_runtime(capture: Capture, *, webhook: bool = False) -> None:
+def _start_runtime(capture: Capture, *, webhook: bool = False, api: bool = True) -> None:
     if webhook:
         os.environ["CRIBA_WEBHOOK_URL"] = f"http://127.0.0.1:{PROVIDER_PORT}/webhook"
     else:
@@ -369,16 +369,17 @@ def _start_runtime(capture: Capture, *, webhook: bool = False) -> None:
         "--threads",
         "4",
     )
-    capture.start_child(
-        "api",
-        "uvicorn",
-        "criba_intake.main:app",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        "58080",
-    )
-    _wait_api()
+    if api:
+        capture.start_child(
+            "api",
+            "uvicorn",
+            "criba_intake.main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "58080",
+        )
+        _wait_api()
 
 
 async def _two_waits() -> tuple[float, float]:
@@ -435,7 +436,7 @@ def scenario_batch(capture: Capture) -> None:
     )
     state = LocalState()
     with LocalServer(state):
-        _start_runtime(capture)
+        _start_runtime(capture, api=False)
         DramatiqBatchBroker().enqueue(job_id, cv_ids, "meridian-logistics")
         capture.emit("lote: 500 CVs SINTÉTICOS · seed 505")
         capture.emit("cola Redis: 500 referencias; 0 PDFs en mensajes")
