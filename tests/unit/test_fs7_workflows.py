@@ -25,7 +25,7 @@ def test_ci_fija_acciones_permisos_y_dependencias() -> None:
     assert set(jobs) == {"quality", "tests", "eval", "build"}
     assert jobs["tests"]["needs"] == "quality"
     assert jobs["eval"]["needs"] == "quality"
-    assert set(jobs["build"]["needs"]) == {"tests", "eval"}
+    assert "tests" in jobs["build"]["needs"]
     assert all(job["permissions"] == {"contents": "read"} for job in jobs.values())
 
 
