@@ -10,20 +10,30 @@ export class ApiFailure extends Error {
   }
 }
 
-export function authorization(credentials: Credentials): string {
-  return `Basic ${btoa(`${credentials.username}:${credentials.password}`)}`;
+export function authorization(token: string): string {
+  return `Bearer ${token}`;
+}
+
+export async function login(apiUrl: string, credentials: Credentials): Promise<string> {
+  const response = await fetch(`${apiUrl}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(credentials),
+  });
+  if (!response.ok) throw new ApiFailure("No fue posible iniciar sesión.", response.status, response.headers.get("x-request-id") ?? "sin request ID");
+  return ((await response.json()) as { access_token: string }).access_token;
 }
 
 export async function request<T>(
   apiUrl: string,
   path: string,
-  credentials: Credentials,
+  token: string,
   init: RequestInit = {},
 ): Promise<T> {
   const response = await fetch(`${apiUrl}${path}`, {
     ...init,
     headers: {
-      Authorization: authorization(credentials),
+      Authorization: authorization(token),
       ...init.headers,
     },
   });
@@ -35,6 +45,6 @@ export async function request<T>(
   return (await response.json()) as T;
 }
 
-export function listApplications(apiUrl: string, credentials: Credentials) {
-  return request<Application[]>(apiUrl, "/panel/postulaciones", credentials);
+export function listApplications(apiUrl: string, token: string) {
+  return request<Application[]>(apiUrl, "/panel/postulaciones", token);
 }

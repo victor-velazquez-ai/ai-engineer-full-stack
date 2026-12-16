@@ -10,11 +10,15 @@ test("corrige el puesto, persiste y oculta la extracción ajena", async ({ page,
   await login(page);
   await expect(page.getByText("Lead Operations Analyst")).toBeVisible();
 
+  const session = await request.post("http://127.0.0.1:8000/auth/login", {
+    data: { username: "marcus", password: process.env.CRIBA_TEST_MARCUS_PASSWORD ?? "" },
+  });
+  const { access_token: token } = await session.json();
   const foreign = await request.patch(
     "http://127.0.0.1:8000/panel/extracciones/ext-cv-meridian-diana/campos/current_title",
     {
       headers: {
-        Authorization: `Basic ${Buffer.from(`marcus:${process.env.CRIBA_TEST_MARCUS_PASSWORD ?? ""}`).toString("base64")}`,
+        Authorization: `Bearer ${token}`,
       },
       data: { value: "No debe verse" },
     },

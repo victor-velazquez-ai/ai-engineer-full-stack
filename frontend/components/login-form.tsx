@@ -3,8 +3,9 @@
 import { FormEvent, useState } from "react";
 import type { Credentials } from "@/lib/types";
 
-export function LoginForm({ onLogin, busy, error }: {
+export function LoginForm({ onLogin, onProviderLogin, busy, error }: {
   onLogin: (credentials: Credentials) => Promise<void>;
+  onProviderLogin: () => Promise<void>;
   busy: boolean;
   error: string;
 }) {
@@ -29,6 +30,8 @@ export function LoginForm({ onLogin, busy, error }: {
           {error && <p className="error-banner" role="alert">{error}</p>}
           <button className="primary wide" type="submit" disabled={busy}>{busy ? "Conectando…" : "Entrar al panel"}</button>
         </form>
+        <button className="secondary wide" type="button" onClick={onProviderLogin} disabled={busy}>Entrar con proveedor falso</button>
+        <p className="fine-print"><strong>SIMULACIÓN:</strong> código + PKCE en un proveedor local.</p>
         <p className="fine-print">Credenciales didácticas. Se conservan sólo en memoria del navegador.</p>
       </section>
     </main>

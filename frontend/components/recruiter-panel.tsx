@@ -1,7 +1,7 @@
 "use client";
 
 import { ChangeEvent, useMemo, useRef, useState } from "react";
-import { ApiFailure, authorization, listApplications, request } from "@/lib/api";
+import { ApiFailure, authorization, listApplications, login as createSession, request } from "@/lib/api";
 import type { Application, Credentials, Phase, Profile } from "@/lib/types";
 import { LoginForm } from "./login-form";
 
@@ -33,7 +33,7 @@ function phaseLabel(phase: Phase): string {
 }
 
 export function RecruiterPanel({ apiUrl }: { apiUrl: string }) {
-  const [credentials, setCredentials] = useState<Credentials | null>(null);
+  const [credentials, setCredentials] = useState<string | null>(null);
   const [applications, setApplications] = useState<Application[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(false);
@@ -63,7 +63,7 @@ export function RecruiterPanel({ apiUrl }: { apiUrl: string }) {
     setPhase("error");
   }
 
-  async function load(current: Credentials) {
+  async function load(current: string) {
     setLoading(true);
     setError("");
     try {
@@ -81,10 +81,33 @@ export function RecruiterPanel({ apiUrl }: { apiUrl: string }) {
 
   async function login(nextCredentials: Credentials) {
     try {
-      await load(nextCredentials);
-      setCredentials(nextCredentials);
+      const token = await createSession(apiUrl, nextCredentials);
+      await load(token);
+      setCredentials(token);
     } catch {
       setCredentials(null);
+    }
+  }
+
+  async function providerLogin() {
+    setLoading(true);
+    setError("");
+    try {
+      const start = await fetch(`${apiUrl}/auth/provider/start`, { method: "POST" }).then((response) => response.json());
+      const authorizationResult = await fetch(`${apiUrl}/simulacion/idp/authorize`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...start, username: "sofia" }),
+      }).then((response) => response.json());
+      const callback = await fetch(`${apiUrl}/auth/callback?code=${encodeURIComponent(authorizationResult.code)}&state=${encodeURIComponent(authorizationResult.state)}`);
+      if (!callback.ok) throw new ApiFailure("El proveedor falso rechazó el acceso.", callback.status, callback.headers.get("x-request-id") ?? "sin request ID");
+      const token = ((await callback.json()) as { access_token: string }).access_token;
+      await load(token);
+      setCredentials(token);
+    } catch (cause) {
+      showFailure(cause, "load");
+      setCredentials(null);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -208,7 +231,7 @@ export function RecruiterPanel({ apiUrl }: { apiUrl: string }) {
   }
 
   if (!credentials) {
-    return <LoginForm onLogin={login} busy={loading} error={error} />;
+    return <LoginForm onLogin={login} onProviderLogin={providerLogin} busy={loading} error={error} />;
   }
 
   return (
