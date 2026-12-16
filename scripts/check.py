@@ -1,4 +1,4 @@
-"""Verificación acumulada FS1–FS7, FS10 y FS11."""
+"""Verificación acumulada FS1–FS8, FS10 y FS11."""
 
 from __future__ import annotations
 
@@ -228,7 +228,13 @@ def check_api_isolation() -> None:
 
 def run_tests() -> None:
     completed = pytest.main(
-        ["-m", "not live and not fs4_challenge and not fs11_challenge", "-q", str(ROOT / "tests")]
+        [
+            "-m",
+            "not live and not data and not fs4_challenge and not fs11_challenge "
+            "and not fs8_challenge",
+            "-q",
+            str(ROOT / "tests"),
+        ]
     )
     if completed:
         raise SystemExit(completed)
@@ -715,6 +721,153 @@ def check_fs7_challenge() -> None:
     print("[ok] FS7: eval bloquea build, conserva umbrales y recorre veinte casos")
 
 
+def _run_fs8_challenge(cwd: Path) -> subprocess.CompletedProcess[str]:
+    environment = dict(os.environ)
+    python_paths = [str(cwd / "src"), str(cwd)]
+    if environment.get("PYTHONPATH"):
+        python_paths.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    return subprocess.run(
+        [
+            PYTHON,
+            "-m",
+            "pytest",
+            "tests/challenge/test_fs8_challenge.py",
+            "-q",
+            "--tb=short",
+            "--color=no",
+            "-p",
+            "no:cacheprovider",
+            "-o",
+            "addopts=",
+        ],
+        cwd=cwd,
+        env=environment,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+
+
+def _fs8_challenge_is_substantive(cwd: Path) -> bool:
+    source = (cwd / "tests" / "challenge" / "test_fs8_challenge.py").read_text(
+        encoding="utf-8"
+    )
+    tree = ast.parse(source)
+    assertions = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    trivial = any(
+        isinstance(assertion.test, ast.Constant)
+        or (
+            isinstance(assertion.test, ast.Name)
+            and assertion.test.id in {"True", "False", "None"}
+        )
+        for assertion in assertions
+    )
+    required = (
+        "email_valid",
+        "correo-invalido",
+        "reto@example.com",
+        "source_ref",
+        "CHALLENGE_RULES",
+        "quarantine",
+    )
+    return len(assertions) >= 8 and not trivial and all(item in source for item in required)
+
+
+def _apply_fs8_mutation(copy_root: Path, mutation: str) -> None:
+    rules = copy_root / "src" / "criba_intake" / "data_pipeline" / "rules.py"
+    if mutation == "regla-ausente":
+        _replace_once(
+            rules,
+            "CHALLENGE_RULES: tuple[QualityRule, ...] = (\n"
+            "    REQUIRED_RULE,\n"
+            "    EMAIL_RULE,\n",
+            "CHALLENGE_RULES: tuple[QualityRule, ...] = (\n"
+            "    REQUIRED_RULE,\n",
+        )
+    elif mutation == "invalido-aceptado":
+        _replace_once(rules, "    predicate=_email_valid,\n", "    predicate=lambda record: True,\n")
+    elif mutation == "sin-cuarentena":
+        _replace_once(
+            rules,
+            '    return {"silver": silver, "quarantine": quarantine, "duplicates": duplicates}\n',
+            '    return {"silver": silver, "quarantine": [], "duplicates": duplicates}\n',
+        )
+    elif mutation == "rechaza-example":
+        _replace_once(
+            rules,
+            '    return bool(EMAIL_PATTERN.fullmatch(str(record.get("email", ""))))\n',
+            '    email = str(record.get("email", ""))\n'
+            '    return bool(EMAIL_PATTERN.fullmatch(email)) and not email.endswith("@example.com")\n',
+        )
+    elif mutation == "assert-true":
+        challenge = copy_root / "tests" / "challenge" / "test_fs8_challenge.py"
+        challenge.write_text("def test_vacio():\n    assert True\n", encoding="utf-8")
+    else:
+        raise AssertionError(f"Mutante FS8 desconocido: {mutation}")
+
+
+def check_fs8_challenge() -> None:
+    if not _fs8_challenge_is_substantive(ROOT):
+        print("[reto FS8] rojo: prueba correo, cuarentena, linaje, conteo y example.com")
+        raise SystemExit(1)
+    rules_source = (
+        ROOT / "src" / "criba_intake" / "data_pipeline" / "rules.py"
+    ).read_text(encoding="utf-8")
+    if "import duckdb" in rules_source:
+        print("[reto FS8] rojo: las reglas del reto deben correr sin DuckDB")
+        raise SystemExit(1)
+
+    correct = _run_fs8_challenge(ROOT)
+    if correct.returncode:
+        print(correct.stdout.rstrip())
+        print("[reto FS8] rojo: agrega email_valid y manda el inválido a cuarentena")
+        raise SystemExit(correct.returncode)
+
+    diff = subprocess.run(
+        ["git", "diff", "--unified=0", "fs8-final..HEAD", "--", "src/criba_intake/data_pipeline/rules.py"],
+        cwd=ROOT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        check=False,
+    )
+    added = [
+        line[1:].strip()
+        for line in diff.stdout.splitlines()
+        if line.startswith("+") and not line.startswith("+++")
+    ]
+    substantive = [line for line in added if line and not line.startswith("#")]
+    if diff.returncode or not any("EMAIL_RULE" in line for line in substantive):
+        print("[reto FS8] rojo: la solución debe cambiar la regla de correo de forma sustantiva")
+        raise SystemExit(1)
+
+    mutations = (
+        "regla-ausente",
+        "invalido-aceptado",
+        "sin-cuarentena",
+        "rechaza-example",
+        "assert-true",
+    )
+    for mutation in mutations:
+        with tempfile.TemporaryDirectory(prefix=f"criba-fs8-{mutation}-") as temporary:
+            copy_root = Path(temporary) / "ai-engineer-full-stack"
+            _copy_for_mutation(copy_root)
+            _apply_fs8_mutation(copy_root, mutation)
+            if mutation == "assert-true":
+                survived = _fs8_challenge_is_substantive(copy_root)
+            else:
+                survived = _run_fs8_challenge(copy_root).returncode == 0
+        if survived:
+            raise AssertionError(f"El reto FS8 no detectó el mutante: {mutation}")
+        print(f"[ok] mutante muerto: {mutation} · SIMULACIÓN")
+    print("[ok] FS8: correo inválido en cuarentena, example.com válido y linaje intacto")
+
+
 def check_fs6_challenge() -> None:
     challenge = ROOT / "tests" / "challenge" / "fs6_reto.py"
     source = challenge.read_text(encoding="utf-8")
@@ -902,9 +1055,9 @@ def check_frontend() -> None:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     if "--solo-reto" in sys.argv[1:]:
-        # Sólo FS7: corre sin Docker, Postgres, Redis, Node, red ni navegador.
-        check_fs7_challenge()
-        print("FS7 RETO: VERDE")
+        # Sólo FS8: corre sin DuckDB, Docker, Postgres, Redis, Node ni red.
+        check_fs8_challenge()
+        print("FS8 RETO: VERDE")
         return
     check_pins()
     check_frontend_pins()
@@ -916,6 +1069,7 @@ def main() -> None:
     check_api_isolation()
     run_tests()
     check_frontend()
+    check_fs7_challenge()
     check_fs6_challenge()
     check_fs10_challenge()
     check_fs4_challenge()

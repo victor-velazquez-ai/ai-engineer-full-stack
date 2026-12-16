@@ -10,8 +10,59 @@ La grabación y el lock usan Python `3.12.12` y uv `0.13.16`. No descargues otro
 uv sync --frozen
 ```
 
-El modo de modelo predeterminado es falso, determinista y sin red. FS2, FS3 y
-FS10 no llaman a OpenAI.
+El modo de modelo predeterminado es falso, determinista y sin red. FS2, FS3,
+FS8 y FS10 no llaman a OpenAI.
+
+## FS8 · ingeniería de datos para AI Engineers
+
+FS8 publica una canalización medallion local con DuckDB 2.0 y Parquet. Los 24
+registros de Meridian Logistics y Northstar Health son **datos sintéticos de
+un caso ficticio**: proceden didácticamente de los fixtures de FS1/FS5, las
+extracciones y el feedback de FS2, y las respuestas falsas grabadas de FS10.
+El generador usa semilla fija; no copia un dataset externo ni llama a OpenAI.
+
+```powershell
+python scripts/generate_fs8_raw.py --out data/fs8/raw
+python scripts/run_fs8_pipeline.py --root data/fs8
+```
+
+Bronce conserva cada archivo una sola vez, con hash, nombre, instante y lote.
+Plata declara tipos con `TRY_CAST`, elige un ganador con ventana y
+`QUALIFY`, manda inválidos a cuarentena con `rule_id` y retira nombre,
+correo y teléfono; `candidate_id` queda como seudónimo. Oro publica métricas
+por empresa/fecha y el producto “CV redactado → perfil corregido”, ambos con
+procedencia y versión. El contrato fija `24 → 18 + 4 + 2`.
+
+El manifiesto usa `MERGE INTO` para omitir hashes ya vistos. Plata y oro se
+escriben en temporales, pasan comprobaciones de conteo, nulidad, unicidad y
+datos personales, y sólo entonces se promueven juntas. Repetir el comando
+muestra `new_files=0`, los mismos conteos y los mismos hashes publicados.
+
+### Reto FS8 y checkpoints
+
+En `fs8-final`, completa la regla `email_valid`: un correo inválido debe
+terminar en cuarentena con linaje, mientras `example.com` sigue siendo
+válido. El verificador sólo usa Python y mata cinco mutantes, sin DuckDB,
+Postgres, Redis, Node, Docker ni red:
+
+```powershell
+python scripts/check.py --solo-reto
+```
+
+`dat-s1` contiene generador, bronce, plata, reglas y seudonimización;
+`dat-s2` agrega oro, manifiesto incremental, promoción, runner y capturador.
+`fs8-final` deja el reto rojo y la referencia verde vive en
+`solucion-fs8`, tag `fs8-reto-solucion`.
+
+| Lo que se enseña en FS8 | Legado, alternativa o límite |
+|---|---|
+| conexión explícita DuckDB 2.0 y DB-API actual | conexión global implícita y métodos Arrow antiguos |
+| esquema/tipos declarados; evolución explícita | inferir todo y aceptar deriva silenciosa |
+| Parquet columnar y `COPY ... FORMAT parquet` | CSV analítico o miles de archivos pequeños |
+| ventana + `QUALIFY` con desempate determinista | `DISTINCT` sin definir ganador |
+| manifiesto + `MERGE INTO` + segunda corrida | append ciego o prometer “exactly once” |
+| inválido a cuarentena con motivo | borrar filas o contaminar plata |
+| Parquet local; Delta/Iceberg como siguiente escala | llamar lakehouse a una carpeta de Parquet |
 
 ## FS7 · CI/CD para AI Engineers
 
@@ -487,6 +538,11 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `ci-s2` | entrega por digest, ambiente, reversión local y capturador |
 | `fs7-final` | FS7 completo; sólo falta exigir `eval` desde `build` |
 | `fs7-reto-solucion` | gate verde y seis mutantes muertos, fuera de `main` |
+| `fs8-inicio` | mismo commit exacto que `fs7-final`, antes de integrar el reto FS7 |
+| `dat-s1` | generador, bronce, plata, reglas, cuarentena y seudonimización |
+| `dat-s2` | oro, incremental, manifiesto, promoción y capturador |
+| `fs8-final` | FS8 completo; sólo falta activar la regla `email_valid` |
+| `fs8-reto-solucion` | correo inválido en cuarentena y cinco mutantes muertos |
 
 ## API que se enseña / API de legado
 
@@ -535,6 +591,8 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 - `src/criba_intake/persistence/`: modelos tipados, sesiones y semillas.
 - `src/criba_intake/repositories/`: contrato, memoria heredada y `SQLAlchemyRepository`.
 - `src/criba_intake/demos/`: demos FS1 y generadores de evidencia FS2.
+- `src/criba_intake/data_pipeline/`: capas y SQL versionado de FS8.
+- `data/fs8/raw/`: 24 registros sintéticos y deterministas de FS8.
 - `data/fs1/`: tres CVs sintéticos y su oro determinista.
 - `data/fs3/evidence.json`: fragmentos sintéticos por hash y campo.
 - `frontend/`: App Router, componentes, cliente API y pruebas Playwright.
