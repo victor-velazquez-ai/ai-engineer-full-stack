@@ -231,7 +231,7 @@ def run_tests() -> None:
         [
             "-m",
             "not live and not data and not fs4_challenge and not fs11_challenge "
-            "and not fs8_challenge",
+            "and not fs9_challenge",
             "-q",
             str(ROOT / "tests"),
         ]
@@ -1070,6 +1070,7 @@ def main() -> None:
     run_tests()
     check_frontend()
     check_fs7_challenge()
+    check_fs8_challenge()
     check_fs6_challenge()
     check_fs10_challenge()
     check_fs4_challenge()
