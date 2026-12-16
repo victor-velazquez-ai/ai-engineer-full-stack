@@ -39,7 +39,7 @@ packages = ["src/criba_intake"]
 [tool.pytest.ini_options]
 addopts = "-ra --basetemp=.pytest_tmp_fs1 -o cache_dir=.pytest_cache_fs1"
 markers = [
-  "challenge: pruebas del reto FS1",
+  "challenge: pruebas del reto activo del módulo",
   "postgres: pruebas que requieren el Postgres local de FS2",
   "live: pruebas que requieren red y crédito",
 ]

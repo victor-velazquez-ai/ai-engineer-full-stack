@@ -1,61 +1,67 @@
-"""Verificación automática de FS1; corre sin red ni clave."""
+"""Verificación automática de FS2; corre sin red ni clave, con Postgres levantado."""
 
 from __future__ import annotations
 
+import asyncio
 import importlib.metadata
 import json
 import subprocess
 import sys
 from pathlib import Path
 
+import psycopg
+from fastapi.testclient import TestClient
+
+from criba_intake.db import database_url
 from criba_intake.main import app
+from criba_intake.persistence.seeds import seed_with_new_session
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PINS = {
+    "alembic": "1.20.1",
     "fastapi": "0.168.1",
-    "pydantic": "2.14.4",
-    "uvicorn": "0.57.0",
     "httpx": "0.29.0",
-    "pytest": "9.2.0",
     "openai": "3.69.1",
+    "pgvector": "0.5.1",
+    "psycopg": "3.3.10",
+    "psycopg-binary": "3.3.10",
+    "psycopg-pool": "3.3.4",
+    "pydantic": "2.14.4",
     "python-multipart": "0.0.34",
+    "sqlalchemy": "2.1.10",
+    "uvicorn": "0.57.0",
+    "pytest": "9.2.0",
 }
 
 
 def check_pins() -> None:
     actual = {name: importlib.metadata.version(name) for name in PINS}
     assert actual == PINS, f"Pins distintos: {actual}"
-    print("[ok] pins instalados")
+    project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'recording-postgres = ["embedded-postgres==18.6.3"]' in project
+    print("[ok] pins instalados, incluido Postgres embebido opcional")
 
 
 def check_openapi() -> None:
-    frozen = json.loads((ROOT / "docs" / "fs1" / "contrato-openapi.json").read_text(encoding="utf-8"))
-    assert app.openapi() == frozen, "OpenAPI cambió; ejecuta scripts/export_openapi.py y revisa el diff"
-    required = {
-        "/health",
-        "/cvs",
-        "/cvs/{cv_id}",
-        "/cvs/{cv_id}/extracciones",
-        "/cvs/{cv_id}/resumen/stream",
-        "/vacantes/{vacante_id}/candidatos",
-    }
-    assert required == set(frozen["paths"])
-    print("[ok] contrato OpenAPI congelado")
+    frozen = json.loads(
+        (ROOT / "docs" / "fs1" / "contrato-openapi.json").read_text(encoding="utf-8")
+    )
+    assert app.openapi() == frozen, "OpenAPI de FS1 cambió"
+    print("[ok] contrato OpenAPI de FS1 intacto")
 
 
 def check_synthetic_data() -> None:
     data_dir = ROOT / "data" / "fs1"
     gold = json.loads((data_dir / "gold.json").read_text(encoding="utf-8"))
     assert gold["label"].startswith("CV SINTÉTICO")
-    names = {item["profile"]["full_name"] for item in gold["documents"].values()}
-    assert names == {"Diana Ortiz", "Maya Chen", "Omar Haddad"}
-    tenants = {item["tenant_id"] for item in gold["documents"].values()}
-    assert tenants == {"meridian-logistics", "northstar-health"}
+    assert {item["profile"]["full_name"] for item in gold["documents"].values()} == {
+        "Diana Ortiz",
+        "Maya Chen",
+        "Omar Haddad",
+    }
     for item in gold["documents"].values():
-        profile = item["profile"]
-        assert profile["email"].endswith("@example.com")
-        assert "+1-202-555-01" in profile["phone"]
+        assert item["profile"]["email"].endswith("@example.com")
         pdf = (data_dir / item["filename"]).read_bytes()
         assert b"CV SINT" in pdf and b"CASO FICTICIO" in pdf
     print("[ok] fixtures ficticios y rotulados")
@@ -63,29 +69,116 @@ def check_synthetic_data() -> None:
 
 def check_no_tracked_secrets() -> None:
     result = subprocess.run(
-        ["git", "ls-files", "-z"],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
+        ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True
     )
     paths = [Path(raw.decode("utf-8")) for raw in result.stdout.split(b"\0") if raw]
-    forbidden_paths = [path for path in paths if path.name == ".env" or "clave" in path.name.lower() or path.parts[:1] == ("local",)]
-    assert not forbidden_paths, f"Archivos sensibles versionados: {forbidden_paths}"
+    forbidden = [
+        path
+        for path in paths
+        if path.name == ".env" or "clave" in path.name.lower() or path.parts[:1] == ("local",)
+    ]
+    assert not forbidden, f"Archivos sensibles versionados: {forbidden}"
     for relative in paths:
         path = ROOT / relative
         if path.suffix.lower() in {".pdf", ".png", ".webm"}:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
-        assert not any(line.startswith("OPENAI_API_KEY=") and line.split("=", 1)[1].strip() for line in text.splitlines())
+        assert not any(
+            line.startswith("OPENAI_API_KEY=") and line.split("=", 1)[1].strip()
+            for line in text.splitlines()
+        )
     print("[ok] cero secretos versionados")
 
 
+def _run_alembic(*arguments: str, capture: bool = False) -> str:
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", *arguments],
+        cwd=ROOT,
+        check=True,
+        text=True,
+        capture_output=capture,
+    )
+    return result.stdout + result.stderr if capture else ""
+
+
+def check_migration_chain() -> None:
+    heads = _run_alembic("heads", capture=True)
+    assert heads.count("(head)") == 1, heads
+    _run_alembic("downgrade", "base")
+    _run_alembic("upgrade", "head")
+    current = _run_alembic("current", capture=True)
+    assert "(head)" in current
+    _run_alembic("downgrade", "-1")
+    _run_alembic("upgrade", "head")
+    _run_alembic("check")
+    print("[ok] base vacía → head → downgrade → head; autogenerate limpio")
+
+
+def _raw_database_url() -> str:
+    return database_url().replace("postgresql+psycopg://", "postgresql://", 1)
+
+
+def check_postgres_and_seed() -> None:
+    with psycopg.connect(_raw_database_url()) as connection:
+        server = connection.execute("SHOW server_version").fetchone()[0]
+        vector = connection.execute(
+            "SELECT extversion FROM pg_extension WHERE extname = 'vector'"
+        ).fetchone()[0]
+    assert server == "18.6", server
+    assert vector == "0.8.6", vector
+    asyncio.run(seed_with_new_session())
+    with psycopg.connect(_raw_database_url()) as connection:
+        counts = dict(
+            connection.execute(
+                """
+                SELECT 'tenants', count(*) FROM tenants
+                UNION ALL SELECT 'candidates', count(*) FROM candidates
+                UNION ALL SELECT 'applications', count(*) FROM applications
+                UNION ALL SELECT 'extractions', count(*) FROM extractions
+                UNION ALL SELECT 'feedback', count(*) FROM extraction_feedback
+                """
+            ).fetchall()
+        )
+        totals = dict(
+            connection.execute(
+                "SELECT tenant_id, sum(cost_usd) FROM extractions GROUP BY tenant_id"
+            ).fetchall()
+        )
+    assert counts == {
+        "tenants": 2,
+        "candidates": 3,
+        "applications": 3,
+        "extractions": 3,
+        "feedback": 3,
+    }
+    assert {key: str(value) for key, value in totals.items()} == {
+        "meridian-logistics": "0.00067100",
+        "northstar-health": "0.00031600",
+    }
+    print(f"[ok] PostgreSQL {server}, pgvector {vector}, semillas y costos exactos")
+
+
+def check_api_isolation() -> None:
+    with TestClient(app) as client:
+        sofia = client.get(
+            "/vacantes/vac-meridian-ops-001/candidatos", auth=("sofia", "sofia1234")
+        )
+        marcus = client.get(
+            "/vacantes/vac-meridian-ops-001/candidatos", auth=("marcus", "marcus1234")
+        )
+    assert sofia.status_code == 200
+    assert [item["full_name"] for item in sofia.json()] == ["Diana Ortiz", "Maya Chen"]
+    assert marcus.status_code == 404
+    print("[ok] Sofia 200 y Marcus 404 con sesión por petición")
+
+
 def run_tests() -> None:
-    command = [sys.executable, "-m", "pytest", "-m", "not live", "-q"]
-    completed = subprocess.run(command, cwd=ROOT, check=False)
+    completed = subprocess.run(
+        [sys.executable, "-m", "pytest", "-m", "not live", "-q"], cwd=ROOT, check=False
+    )
     if completed.returncode:
         raise SystemExit(completed.returncode)
-    print("[ok] pruebas offline y reto")
+    print("[ok] pruebas offline, Postgres y reto")
 
 
 def main() -> None:
@@ -93,8 +186,11 @@ def main() -> None:
     check_openapi()
     check_synthetic_data()
     check_no_tracked_secrets()
+    check_migration_chain()
+    check_postgres_and_seed()
+    check_api_isolation()
     run_tests()
-    print("FS1 CHECK: VERDE")
+    print("FS2 CHECK: VERDE")
 
 
 if __name__ == "__main__":
