@@ -13,6 +13,7 @@ dependencies = [
   "pgvector==0.5.1",
   "psycopg[binary,pool]==3.3.10",
   "pydantic==2.14.4",
+  "PyJWT==2.15.1",
   "python-dotenv==1.2.4",
   "python-multipart==0.0.34",
   "redis==8.2.1",
