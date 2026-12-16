@@ -175,7 +175,9 @@ jobs:
         env:
           DIGEST: ${{ needs.resolve-digest.outputs.digest }}
         run: |
-          docker run --rm -d --name criba-smoke -p 127.0.0.1:8000:8000 "$IMAGE@$DIGEST"
+          docker run -d --name criba-smoke -p 127.0.0.1:8000:8000 "$IMAGE@$DIGEST"
           trap 'docker rm -f criba-smoke >/dev/null 2>&1 || true' EXIT
           for attempt in {1..30}; do curl --fail --silent http://127.0.0.1:8000/health && exit 0; sleep 1; done
+          docker inspect --format 'estado={{.State.Status}} salida={{.State.ExitCode}}' criba-smoke || true
+          docker logs --tail 50 criba-smoke || true
           exit 1
