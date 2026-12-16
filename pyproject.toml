@@ -38,6 +38,7 @@ packages = ["src/criba_intake"]
 addopts = "-ra --basetemp=.pytest_tmp_fs1 -o cache_dir=.pytest_cache_fs1"
 markers = [
   "challenge: pruebas del reto activo del módulo",
+  "fs10_challenge: pruebas que el alumno completa en el reto FS10",
   "postgres: pruebas que requieren el Postgres local de FS2",
   "live: pruebas que requieren red y crédito",
 ]

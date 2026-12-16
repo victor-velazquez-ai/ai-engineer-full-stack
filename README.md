@@ -10,7 +10,49 @@ La grabación y el lock usan Python `3.12.12` y uv `0.10.5`. No descargues otro 
 uv sync --frozen
 ```
 
-El modo de modelo predeterminado es falso, determinista y sin red. FS2 y FS3 no llaman a OpenAI.
+El modo de modelo predeterminado es falso, determinista y sin red. FS2, FS3 y
+FS10 no llaman a OpenAI.
+
+## FS10 · pytest, dobles y contratos
+
+FS10 agrega una red rápida alrededor del código heredado. Las grabaciones de
+`data/fs10/model-responses/` son una **simulación** y describen un **CV
+sintético** del **caso ficticio**; nunca llaman al modelo real.
+
+### Ejecutar cada capa
+
+Estas capas usan `MemoryRepository` y no necesitan Postgres:
+
+```powershell
+uv run --frozen pytest tests/unit/test_pytest_patterns.py -vv -k "vacancy or profile"
+uv run --frozen pytest tests/unit/test_recorded_provider.py -vv -x
+uv run --frozen pytest tests/integration/test_extraction_recorded.py -vv -x
+uv run --frozen pytest tests/contracts/test_frontend_contract.py -q
+uv run --frozen pytest -m "not postgres and not live and not fs10_challenge" -q
+uv run --frozen pytest tests/unit --cov=criba_intake --cov-report=term-missing
+```
+
+`tests/postgres/`, las migraciones, las semillas, Playwright y el check completo
+sí necesitan `criba-pg` levantado y `CRIBA_DATABASE_URL` configurado. La suite
+histórica completa se ejecuta con el candado de la máquina de producción:
+
+```powershell
+uv run --frozen pytest -m "not live and not fs10_challenge" -q
+uv run --frozen python scripts/check.py
+```
+
+### Demostración y reto FS10
+
+`scripts/tst_demo.py` copia el repo a un directorio temporal, simula el cambio
+backend `profile` → `candidate_profile`, muestra el contrato rojo y comprueba
+que el original sigue verde. No modifica `main`.
+
+En `fs10-final`, completa `tests/challenge/test_fs10_challenge.py`: prueba la
+extracción grabada de Diana, el cuerpo estructurado y una sola llamada; después
+selecciona `invalid-json.txt` y exige un 502 `provider_error` sanitizado. El
+check exige verde contra el código correcto y rojo contra tres versiones rotas;
+una prueba vacía o `assert True` no pasa. La referencia vive en
+`solucion-fs10`, tag `fs10-reto-solucion`.
 
 ## FS3 · React, Next.js y streaming
 
@@ -150,6 +192,11 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `fe-s2` | carga, evidencia, SSE, Playwright y reto preparado |
 | `fs3-final` | curso completo; rojo sólo en la prueba del reto FS3 |
 | `fs3-reto-solucion` | corrección de campo persistente y check verde, en `solucion-fs3` |
+| `fs10-inicio` | mismo commit exacto que `fs3-final`, antes de integrar el reto FS3 |
+| `tst-s1` | fixtures, parametrización y proveedor con respuestas grabadas |
+| `tst-s2` | contrato focalizado del frontend y demostración mutante |
+| `fs10-final` | curso completo; rojo sólo en las pruebas del reto FS10 |
+| `fs10-reto-solucion` | solución verde y tres mutantes muertos, en `solucion-fs10` |
 
 ## API que se enseña / API de legado
 
@@ -175,6 +222,14 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | CORS con origen, métodos y headers explícitos | `allow_origins=["*"]` con credenciales |
 | Playwright por rol y auto-wait | selectores CSS frágiles y sleeps fijos |
 | `npm ci`, lock y pins exactos | rangos flotantes durante una grabación |
+| funciones `test_*`, `assert` y `pytest.raises` | `unittest.TestCase` y `self.assert*` |
+| fixtures con `yield` en `conftest.py` | `setUp`/`tearDown` duplicados |
+| `@pytest.mark.parametrize` con ids | pruebas copiadas o casos ocultos en un bucle |
+| doble manual contra `ModelProvider`; spy de llamadas | parchear internals o un mock sin contrato |
+| `TestClient` y `dependency_overrides` limpiado | servidor externo para cada prueba HTTP |
+| `model_validate_json`, `model_json_schema`, `app.openapi()` | Pydantic v1 `parse_raw`/`schema` |
+| contrato focalizado en campos consumidos | snapshot completo de OpenAPI |
+| `pytest -k`, `-x` y `--cov-report=term-missing` | selección manual o cobertura como objetivo |
 
 ## Estructura
 
@@ -186,5 +241,7 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 - `data/fs3/evidence.json`: fragmentos sintéticos por hash y campo.
 - `frontend/`: App Router, componentes, cliente API y pruebas Playwright.
 - `tests/`: pruebas unitarias, HTTP, Postgres y reto.
+- `tests/contracts/`: manifiesto focalizado y contrato que protege al frontend.
+- `tests/support/`: proveedor grabado manual, sin SDK ni red.
 - `scripts/check.py`: contrato ejecutable completo del curso.
 - `docs/fs1/`: OpenAPI congelado que FS2 conserva.

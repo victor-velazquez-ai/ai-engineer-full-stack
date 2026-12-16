@@ -1,4 +1,4 @@
-"""Verificación FS1–FS3; corre sin OpenAI, con Postgres local levantado."""
+"""Verificación FS1–FS3 y FS10; corre sin OpenAI, con Postgres local levantado."""
 
 from __future__ import annotations
 
@@ -7,8 +7,10 @@ import importlib.metadata
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -40,6 +42,7 @@ PINS = {
     "sqlalchemy": "2.1.10",
     "uvicorn": "0.57.0",
     "pytest": "9.2.0",
+    "pytest-cov": "7.1.0",
 }
 FRONTEND_PINS = {
     "next": "16.5.2",
@@ -207,10 +210,110 @@ def check_api_isolation() -> None:
 
 
 def run_tests() -> None:
-    completed = pytest.main(["-m", "not live", "-q", str(ROOT / "tests")])
+    completed = pytest.main(
+        ["-m", "not live and not fs10_challenge", "-q", str(ROOT / "tests")]
+    )
     if completed:
         raise SystemExit(completed)
-    print("[ok] pruebas offline, Postgres y reto")
+    print("[ok] pruebas offline, Postgres y retos históricos")
+
+
+def _copy_for_mutation(destination: Path) -> None:
+    ignored = shutil.ignore_patterns(
+        ".git",
+        ".venv",
+        ".cache",
+        ".pytest_cache*",
+        ".pytest_tmp*",
+        "node_modules",
+        ".next",
+        "test-results",
+        "playwright-report",
+        "__pycache__",
+        "*.pyc",
+    )
+    shutil.copytree(ROOT, destination, ignore=ignored)
+
+
+def _replace_once(path: Path, before: str, after: str) -> None:
+    original = path.read_text(encoding="utf-8")
+    if original.count(before) != 1:
+        raise AssertionError(f"Mutante no aplicable: {path.relative_to(path.parents[2])}")
+    path.write_text(original.replace(before, after), encoding="utf-8")
+
+
+def _apply_fs10_mutation(copy_root: Path, mutation: str) -> None:
+    if mutation == "nombre-candidata":
+        _replace_once(
+            copy_root / "data" / "fs10" / "model-responses" / "extraction-diana.json",
+            '"full_name": "Diana Ortiz"',
+            '"full_name": "Dina Ortiz"',
+        )
+        return
+    if mutation == "json-invalido-aceptado":
+        _replace_once(
+            copy_root / "tests" / "support" / "recorded_provider.py",
+            '            raise ProviderBadResponse("respuesta grabada inválida") from exc\n',
+            "            fallback = (self._responses_dir / \"extraction-diana.json\").read_text(encoding=\"utf-8\")\n"
+            "            return CandidateProfile.model_validate_json(fallback)\n",
+        )
+        return
+    if mutation == "proveedor-no-invocado":
+        _replace_once(
+            copy_root / "src" / "criba_intake" / "api" / "routes_cvs.py",
+            "        profile = await provider.extract_profile(pdf)\n",
+            "        profile = repository.gold_profile(record.sha256)\n",
+        )
+        return
+    raise AssertionError(f"Mutante desconocido: {mutation}")
+
+
+def _run_fs10_challenge(cwd: Path) -> subprocess.CompletedProcess[str]:
+    environment = dict(os.environ)
+    python_paths = [str(cwd / "src"), str(cwd)]
+    if environment.get("PYTHONPATH"):
+        python_paths.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    environment["CRIBA_MODEL_MODE"] = "fake"
+    return subprocess.run(
+        [
+            PYTHON,
+            "-m",
+            "pytest",
+            "tests/challenge/test_fs10_challenge.py",
+            "-q",
+            "--tb=short",
+            "--color=no",
+        ],
+        cwd=cwd,
+        env=environment,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+
+
+def check_fs10_challenge() -> None:
+    correct = _run_fs10_challenge(ROOT)
+    if correct.returncode:
+        print(correct.stdout.rstrip())
+        print("[reto FS10] rojo: completa las dos pruebas del alumno")
+        raise SystemExit(correct.returncode)
+
+    mutations = ("nombre-candidata", "json-invalido-aceptado", "proveedor-no-invocado")
+    for mutation in mutations:
+        with tempfile.TemporaryDirectory(prefix=f"criba-{mutation}-") as temporary:
+            copy_root = Path(temporary) / "ai-engineer-full-stack"
+            _copy_for_mutation(copy_root)
+            _apply_fs10_mutation(copy_root, mutation)
+            mutated = _run_fs10_challenge(copy_root)
+        if mutated.returncode == 0:
+            raise AssertionError(f"Las pruebas del alumno no mataron el mutante: {mutation}")
+        print(f"[ok] mutante muerto: {mutation} · SIMULACIÓN")
+    print("[ok] FS10: código correcto verde y tres versiones rotas detectadas")
 
 
 def _npm(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -315,7 +418,8 @@ def main() -> None:
     check_api_isolation()
     run_tests()
     check_frontend()
-    print("FS3 CHECK: VERDE")
+    check_fs10_challenge()
+    print("FS10 CHECK: VERDE")
 
 
 if __name__ == "__main__":
