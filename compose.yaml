@@ -100,8 +100,31 @@ services:
 
   frontend:
     profiles: ["reto"]
-    image: criba-frontend:reto-pendiente
-    command: ["sh", "-c", "echo 'Completa el reto FS6' && exit 1"]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: criba-frontend:fs6
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      NEXT_PUBLIC_CRIBA_API_URL: http://127.0.0.1:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/postulaciones').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - criba
+    deploy:
+      resources:
+        limits:
+          memory: 256M
 
 volumes:
   criba_pgdata:
