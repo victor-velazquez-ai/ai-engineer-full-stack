@@ -29,15 +29,32 @@ $env:UV_PYTHON_DOWNLOADS = "never"
 $env:UV_CACHE_DIR = Join-Path $repoRoot ".cache\uv"
 $env:PYTHONPATH = "$(Join-Path $repoRoot '.venv\Lib\site-packages');$(Join-Path $repoRoot 'src')"
 
-$process = Start-Process -FilePath $python -ArgumentList @("scripts/check.py") `
-    -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru `
-    -RedirectStandardOutput $ansiPath -RedirectStandardError $stderrPath
+$startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+$startInfo.FileName = $python
+$startInfo.Arguments = "scripts/check.py"
+$startInfo.WorkingDirectory = $repoRoot
+$startInfo.UseShellExecute = $false
+$startInfo.CreateNoWindow = $true
+$startInfo.RedirectStandardOutput = $true
+$startInfo.RedirectStandardError = $true
+$startInfo.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$startInfo.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
+$process = [System.Diagnostics.Process]::new()
+$process.StartInfo = $startInfo
+$null = $process.Start()
+$stdoutTask = $process.StandardOutput.ReadToEndAsync()
+$stderrTask = $process.StandardError.ReadToEndAsync()
 $process.WaitForExit()
+$exitCode = $process.ExitCode
+$ansi = $stdoutTask.Result
+$stderr = $stderrTask.Result
 $timer.Stop()
 
-$ansi = Get-Content -Raw -Encoding utf8 -LiteralPath $ansiPath
 $plain = $ansi -replace "`e\[[0-?]*[ -/]*[@-~]", ""
-[System.IO.File]::WriteAllText($plainPath, $plain, [System.Text.UTF8Encoding]::new($false))
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+[System.IO.File]::WriteAllText($ansiPath, $ansi, $utf8)
+[System.IO.File]::WriteAllText($plainPath, $plain, $utf8)
+[System.IO.File]::WriteAllText($stderrPath, $stderr, $utf8)
 
 $command = "python scripts/check.py`n"
 if ($State -eq "fs3-final") {
@@ -51,11 +68,11 @@ $postgres = (& $python -c "import os, psycopg; url=os.environ['CRIBA_DATABASE_UR
 $commit = (git -C $repoRoot rev-parse HEAD).Trim()
 $run = [ordered]@{
     captured_at_utc = $started.ToString("o")
-    label = "caso ficticio · CV sintético"
+    label = "caso ficticio $([char]0x00B7) CV sint$([char]0x00E9)tico"
     state = $State
     repo_commit = $commit
     duration_seconds = [Math]::Round($timer.Elapsed.TotalSeconds, 2)
-    exit_code = $process.ExitCode
+    exit_code = $exitCode
     versions = [ordered]@{
         node = (node --version).Trim()
         next = $package.dependencies.next
@@ -64,7 +81,7 @@ $run = [ordered]@{
         playwright = $package.devDependencies.'@playwright/test'
         postgres = $postgres
     }
-    expected = if ($State -eq "fs3-final") { "rojo sólo en correct-field.spec.ts" } else { "verde" }
+    expected = if ($State -eq "fs3-final") { "rojo solo en correct-field.spec.ts" } else { "verde" }
     external_calls = 0
     files = if ($State -eq "fs3-final") {
         @("command.txt", "stdout.txt", "stdout.ansi", "stderr.txt", "run.json")
@@ -78,19 +95,20 @@ $run = [ordered]@{
     }
 }
 $runName = if ($State -eq "fs3-final") { "run.json" } else { "run-solucion.json" }
-$run | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $outDir $runName) -Encoding utf8
+$runJson = $run | ConvertTo-Json -Depth 5
+[System.IO.File]::WriteAllText((Join-Path $outDir $runName), $runJson, $utf8)
 
 if ($State -eq "fs3-final") {
-    if ($process.ExitCode -eq 0 -or $plain -notmatch "correct-field.spec.ts" -or $plain -notmatch "1 failed") {
-        throw "fs3-final no falló exclusivamente como reto esperado. Exit: $($process.ExitCode)"
+    if ($exitCode -eq 0 -or $plain -notmatch "correct-field.spec.ts" -or $plain -notmatch "1 failed") {
+        throw "fs3-final no fallo exclusivamente como reto esperado. Exit: $exitCode"
     }
-} elseif ($process.ExitCode -ne 0) {
-    throw "La solución FS3 no quedó verde. Exit: $($process.ExitCode)"
+} elseif ($exitCode -ne 0) {
+    throw "La solucion FS3 no quedo verde. Exit: $exitCode"
 }
 
 $indexPath = Join-Path (Split-Path -Parent $outDir) "INDEX.md"
 if (Test-Path -LiteralPath $indexPath) {
-    $index = Get-Content -Raw -LiteralPath $indexPath
+    $index = Get-Content -Raw -Encoding utf8 -LiteralPath $indexPath
     $date = $started.ToString("yyyy-MM-dd")
     $files = if ($State -eq "fs3-final") {
         "stdout.txt, stdout.ansi, stderr.txt, run.json"
@@ -100,11 +118,11 @@ if (Test-Path -LiteralPath $indexPath) {
     $result = if ($State -eq "fs3-final") {
         "reto esperado: 1 failed"
     } else {
-        "fs3-final: 1 failed; solución: verde"
+        "fs3-final: 1 failed; solucion: verde"
     }
     $row = "| ``fe-2-4`` | [command.txt](fe-2-4/command.txt) | $date | $files | $result |"
     $index = $index -replace "(?m)^\| ``fe-2-4`` \|.*$", $row
     [System.IO.File]::WriteAllText($indexPath, $index, [System.Text.UTF8Encoding]::new($false))
 }
 
-Write-Host "$State capturado en $([Math]::Round($timer.Elapsed.TotalSeconds, 2))s (exit real $($process.ExitCode))."
+Write-Host "$State capturado en $([Math]::Round($timer.Elapsed.TotalSeconds, 2))s (exit real $exitCode)."
