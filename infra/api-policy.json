@@ -1,0 +1,26 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "GuardaCvs",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::criba-intake-cvs-111122223333/cvs/*"
+    },
+    {
+      "Sid": "EncolaTrabajos",
+      "Effect": "Allow",
+      "Action": "sqs:SendMessage",
+      "Resource": "arn:aws:sqs:us-east-1:111122223333:criba-intake-cvs"
+    },
+    {
+      "Sid": "LeeSecretos",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": [
+        "arn:aws:secretsmanager:us-east-1:111122223333:secret:criba-intake/db-??????",
+        "arn:aws:secretsmanager:us-east-1:111122223333:secret:criba-intake/jwt-??????"
+      ]
+    }
+  ]
+}
