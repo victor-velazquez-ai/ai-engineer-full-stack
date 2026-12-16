@@ -92,7 +92,7 @@ def safe_remove_demo_children(demo_root: Path) -> None:
             shutil.move(str(target), str(archive / name))
 
 
-def prepare(demo_root: Path) -> None:
+def prepare(demo_root: Path, capture: "Capture | None" = None) -> None:
     demo_root = demo_root.resolve()
     safe_remove_demo_children(demo_root)
     source = demo_root / "source"
@@ -103,12 +103,22 @@ def prepare(demo_root: Path) -> None:
     run_raw(["git", "clone", "--no-local", str(ROOT), str(source)], demo_root)
     git(source, "config", "user.name", "Preparador FS4")
     git(source, "config", "user.email", "preparador@criba.example")
-    run_raw(["git", "init", "--bare", "--initial-branch=main", str(origin)], demo_root)
+    init_arguments = ["git", "init", "--bare", "--initial-branch=main", str(origin)]
+    if capture:
+        capture.execute(
+            f"git init --bare --initial-branch=main {origin}", init_arguments, demo_root
+        )
+    else:
+        run_raw(init_arguments, demo_root)
     git(source, "remote", "set-url", "origin", str(origin))
     git(source, "push", "-u", "origin", "main")
     git(source, "push", "origin", "--tags")
-    run_raw(["git", "clone", str(origin), str(sofia)], demo_root)
-    run_raw(["git", "clone", str(origin), str(marcus)], demo_root)
+    for destination in (sofia, marcus):
+        clone_arguments = ["git", "clone", str(origin), str(destination)]
+        if capture:
+            capture.execute(f"git clone {origin} {destination}", clone_arguments, demo_root)
+        else:
+            run_raw(clone_arguments, demo_root)
     git(sofia, "config", "user.name", "Sofia")
     git(sofia, "config", "user.email", "sofia@criba.example")
     git(marcus, "config", "user.name", "Marcus")
@@ -216,9 +226,9 @@ def replace_anchor(path: Path, addition: str) -> None:
 
 
 def capture_team_flow(demo_root: Path, out: Path) -> None:
-    prepare(demo_root)
     sofia, marcus = demo_root / "sofia", demo_root / "marcus"
     cap = Capture("git-1-1", "team-flow", out)
+    prepare(demo_root, cap)
     cap.git(sofia, "status", "--short", "--branch")
     cap.git(sofia, "switch", "-c", "feature/candidate-source")
     candidate = sofia / "data" / "fs4" / "candidate-source.md"
@@ -364,7 +374,7 @@ def capture_release(demo_root: Path, out: Path) -> None:
     cap.git(sofia, "tag", "-a", "v1.1.0", "-m", "Criba Intake 1.1.0: flujo de revisión")
     cap.git(sofia, "push", "origin", "v1.1.0")
     shown = cap.git(sofia, "show", "--no-patch", "--decorate", "v1.1.0")
-    cap.key_values.update({"tag": "v1.1.0", "semverReason": "funcionalidad compatible", "annotated": "tagger" in shown.stdout})
+    cap.key_values.update({"tag": "v1.1.0", "semverReason": "funcionalidad compatible", "annotated": "tagger:" in shown.stdout.lower()})
     cap.finish(sofia, {"simulation": ["GitHub release"]})
 
 
@@ -387,6 +397,8 @@ def capture_worktree_challenge(demo_root: Path, out: Path) -> None:
         "- [x] La prueba relevante pasa.\n- [x] El cambio está enfocado.\n",
         encoding="utf-8",
     )
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "pr-codex.md").write_text(body.read_text(encoding="utf-8"), encoding="utf-8")
     cap.git(agent, "add", "docs/revision-fs4.md", "docs/pr-codex.md")
     cap.execute(
         'git -c user.name=Codex -c user.email=codex@criba.example commit -m "docs(review): añade guía breve de revisión"',
