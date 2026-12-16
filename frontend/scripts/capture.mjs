@@ -28,12 +28,13 @@ function log(message) {
 }
 
 function run(command, commandArgs, options = {}) {
+  const { env: extraEnv = {}, ...rest } = options;
   return spawnSync(command, commandArgs, {
     cwd: repo,
     encoding: "utf8",
-    env: { ...process.env, FORCE_COLOR: "1", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1", ...options.env },
+    env: { ...process.env, FORCE_COLOR: "1", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1", ...extraEnv },
     shell: process.platform === "win32" && command.toLowerCase().endsWith(".cmd"),
-    ...options,
+    ...rest,
   });
 }
 
@@ -125,8 +126,12 @@ async function recordClip(browser, directory, name, prepare, action, holdMs = 90
 
 function packageMetadata(id, files, keyValues, clipData = []) {
   const packageJson = JSON.parse(readFileSync(join(repo, "frontend", "package.json"), "utf8"));
-  const postgres = plain(run("docker", ["exec", "criba-pg", "psql", "-U", "criba", "-d", "criba", "-tAc", "SHOW server_version"]).stdout).trim();
-  const commit = plain(run("git", ["rev-parse", "HEAD"], { env: { FORCE_COLOR: "0" } }).stdout).trim();
+  const postgresResult = run(python, ["-c", "import os, psycopg; url=os.environ['CRIBA_DATABASE_URL'].replace('postgresql+psycopg://','postgresql://',1); print(psycopg.connect(url).execute('SHOW server_version').fetchone()[0])"], { env: { CRIBA_DATABASE_URL: "postgresql+psycopg://criba:criba@127.0.0.1:55432/criba", FORCE_COLOR: "0" } });
+  if (postgresResult.status !== 0) throw new Error(`No se pudo leer PostgreSQL: ${plain(postgresResult.stderr)}`);
+  const postgres = plain(postgresResult.stdout).trim();
+  const commitResult = run("git.exe", ["rev-parse", "HEAD"], { env: { FORCE_COLOR: "0" } });
+  if (commitResult.status !== 0) throw new Error(`No se pudo leer el commit: ${plain(commitResult.stderr)}`);
+  const commit = plain(commitResult.stdout).trim();
   return {
     captured_at_utc: new Date().toISOString(),
     label: "caso ficticio · CV sintético",
