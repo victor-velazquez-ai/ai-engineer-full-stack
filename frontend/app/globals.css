@@ -73,11 +73,16 @@ button:disabled { cursor:not-allowed; opacity:.55; }
 .field:last-child { border-bottom:0; }
 .field dt { color:var(--muted); font-size:11px; font-weight:700; }
 .field dd { margin:0; font-size:13px; font-weight:700; }
-.field>button { border:0; color:var(--green); background:none; font-size:11px; font-weight:800; }
+.field-actions { display:flex; gap:10px; }
+.field-actions button { padding:0; border:0; color:var(--green); background:none; font-size:11px; font-weight:800; white-space:nowrap; }
 .evidence { grid-column:2/4; margin-top:3px; padding:13px; border-left:3px solid var(--green); border-radius:0 9px 9px 0; background:#f1f6f3; }
 .evidence span { color:var(--green); font-size:9px; font-weight:900; letter-spacing:.1em; }
 .evidence blockquote { margin:7px 0; color:#33443d; font:italic 13px Georgia,serif; }
 .evidence small { color:var(--muted); font-size:9px; }
+.correction { grid-column:2/4; display:flex; align-items:end; gap:12px; padding:13px; border-radius:9px; background:#f7f3eb; }
+.correction label { flex:1; display:grid; gap:6px; color:var(--muted); font-size:10px; font-weight:800; }
+.correction input { width:100%; padding:9px 10px; border:1px solid #cbd2ce; border-radius:7px; color:var(--ink); background:#fff; }
+.correction>div { display:flex; gap:8px; }
 .dot { width:10px; height:10px; border-radius:50%; background:#aeb6b2; }
 .dot-streaming { background:var(--amber); box-shadow:0 0 0 5px #fff0d8; animation:pulse 1s infinite; }
 .dot-complete { background:var(--green); }
@@ -96,4 +101,4 @@ button:disabled { cursor:not-allowed; opacity:.55; }
 .skeleton-list { display:grid; gap:10px; margin:25px 0; }
 .skeleton-list i { height:65px; border-radius:12px; background:linear-gradient(90deg,#ecefeb,#f8f9f7,#ecefeb); background-size:200% 100%; animation:shimmer 1.2s infinite; }
 @keyframes shimmer { to { background-position:-200% 0; } }
-@media (max-width:980px) { .panel-grid { grid-template-columns:280px 1fr; } .content-grid { grid-template-columns:1fr; } .field { grid-template-columns:110px 1fr; } .field>button { grid-column:2; justify-self:start; padding:0; } .evidence { grid-column:2; } }
+@media (max-width:980px) { .panel-grid { grid-template-columns:280px 1fr; } .content-grid { grid-template-columns:1fr; } .field { grid-template-columns:110px 1fr; } .field-actions { grid-column:2; } .evidence,.correction { grid-column:2; } }

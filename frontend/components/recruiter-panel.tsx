@@ -43,6 +43,9 @@ export function RecruiterPanel({ apiUrl }: { apiUrl: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [evidenceField, setEvidenceField] = useState<keyof Profile | null>(null);
   const [summary, setSummary] = useState("");
+  const [editField, setEditField] = useState<keyof Profile | null>(null);
+  const [editValue, setEditValue] = useState("");
+  const [savingCorrection, setSavingCorrection] = useState(false);
   const [lastAction, setLastAction] = useState<"load" | "upload" | "stream">("load");
   const abortRef = useRef<AbortController | null>(null);
   const stoppedRef = useRef(false);
@@ -169,6 +172,41 @@ export function RecruiterPanel({ apiUrl }: { apiUrl: string }) {
     try { await load(credentials); } catch { /* el mensaje ya quedó visible */ }
   }
 
+  function beginCorrection(field: keyof Profile) {
+    if (!selected) return;
+    setEditField(field);
+    setEditValue(displayValue(selected.extraction.profile[field]));
+  }
+
+  async function saveCorrection() {
+    if (!credentials || !selected || !editField) return;
+    const value: string | number | string[] = editField === "years_experience"
+      ? Number(editValue)
+      : editField === "skills"
+        ? editValue.split(",").map((item) => item.trim()).filter(Boolean)
+        : editValue.trim();
+    setSavingCorrection(true);
+    setError("");
+    try {
+      await request<Profile>(
+        apiUrl,
+        `/panel/extracciones/${selected.extraction.id}/campos/${editField}`,
+        credentials,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ value }),
+        },
+      );
+      setEditField(null);
+      await load(credentials);
+    } catch (cause) {
+      showFailure(cause, "load");
+    } finally {
+      setSavingCorrection(false);
+    }
+  }
+
   if (!credentials) {
     return <LoginForm onLogin={login} busy={loading} error={error} />;
   }
@@ -214,7 +252,7 @@ export function RecruiterPanel({ apiUrl }: { apiUrl: string }) {
                   <div className="card-heading"><div><p className="eyebrow">PERFIL EXTRAÍDO</p><h3 id="profile-title">Campos con evidencia</h3></div><span className="fake-chip">FAKE · SIN RED</span></div>
                   <dl className="fields">
                     {(Object.keys(FIELD_LABELS) as (keyof Profile)[]).map((field) => (
-                      <div className="field" key={field}><dt>{FIELD_LABELS[field]}</dt><dd>{displayValue(selected.extraction.profile[field])}</dd><button onClick={() => setEvidenceField(evidenceField === field ? null : field)} aria-expanded={evidenceField === field}>Ver evidencia</button>{evidenceField === field && <div className="evidence"><span>CV SINTÉTICO</span><blockquote>“{selected.extraction.evidence[field]?.fragment ?? "Sin fragmento"}”</blockquote><small>{selected.extraction.evidence[field]?.filename}</small></div>}</div>
+                      <div className="field" key={field}><dt>{FIELD_LABELS[field]}</dt><dd>{displayValue(selected.extraction.profile[field])}</dd><div className="field-actions"><button onClick={() => setEvidenceField(evidenceField === field ? null : field)} aria-expanded={evidenceField === field}>Ver evidencia</button><button onClick={() => beginCorrection(field)}>Corregir campo</button></div>{evidenceField === field && <div className="evidence"><span>CV SINTÉTICO</span><blockquote>“{selected.extraction.evidence[field]?.fragment ?? "Sin fragmento"}”</blockquote><small>{selected.extraction.evidence[field]?.filename}</small></div>}{editField === field && <div className="correction"><label>Nuevo valor de {FIELD_LABELS[field]}<input value={editValue} onChange={(event) => setEditValue(event.target.value)} /></label><div><button className="secondary" onClick={() => setEditField(null)}>Cancelar</button><button className="primary" onClick={saveCorrection} disabled={savingCorrection}>{savingCorrection ? "Guardando…" : "Guardar corrección"}</button></div></div>}</div>
                     ))}
                   </dl>
                 </section>
