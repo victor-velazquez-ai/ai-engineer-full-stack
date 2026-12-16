@@ -4,7 +4,7 @@ import hashlib
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from criba_intake.core.config import REPO_ROOT
@@ -186,4 +186,13 @@ class SQLAlchemyRepository:
             CandidateRead(id=row.id, full_name=row.full_name, vacante_id=vacante_id, stage=row.stage)
             for row in rows
         ]
+
+    async def tenant_extraction_cost(self, tenant_id: str) -> Decimal:
+        total = await self.session.scalar(
+            select(func.sum(Extraction.cost_usd)).where(
+                Extraction.tenant_id == tenant_id
+            )
+        )
+        await self._end_read()
+        return total or Decimal("0.00000000")
 
