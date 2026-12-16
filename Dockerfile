@@ -33,6 +33,9 @@ COPY --chown=10001:10001 alembic.ini ./alembic.ini
 
 ENV PATH="/app/.venv/bin:$PATH"
 
+# Instalado en .venv, el paquete no sabe que sus datos están en /app: se lo decimos.
+ENV CRIBA_ROOT=/app
+
 EXPOSE 8000
 USER 10001:10001
 

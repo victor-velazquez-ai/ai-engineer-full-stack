@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 
@@ -51,6 +54,32 @@ def test_runtime_es_minimo_sin_privilegios_y_con_salud() -> None:
     assert runtime.rfind("USER 10001:10001") < runtime.rfind("HEALTHCHECK") < runtime.rfind("CMD [")
     assert "urllib.request" in runtime
     assert 'CMD ["uvicorn", "criba_intake.main:app"' in runtime
+
+
+def test_runtime_declara_la_raiz_de_los_datos() -> None:
+    runtime = DOCKERFILE.split(f"FROM {PYTHON_IMAGE} AS runtime", maxsplit=1)[1]
+    assert "COPY --chown=10001:10001 data ./data" in runtime
+    assert re.search(r"^ENV CRIBA_ROOT=/app$", runtime, re.MULTILINE)
+
+
+def test_criba_root_mueve_datos_ledger_y_subidas(tmp_path: Path) -> None:
+    code = (
+        "from criba_intake.core.config import REPO_ROOT, Settings; "
+        "s = Settings.from_env(); print(REPO_ROOT); print(s.data_dir); print(s.ledger_path)"
+    )
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"CRIBA_DATA_DIR", "CRIBA_LEDGER_PATH"}
+    }
+    env["CRIBA_ROOT"] = str(tmp_path)
+    result = subprocess.run(
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True
+    )
+    root, data_dir, ledger = (Path(line) for line in result.stdout.splitlines())
+    assert root == tmp_path
+    assert data_dir == tmp_path / "data" / "fs1"
+    assert ledger == tmp_path / "local" / "cost-ledger.jsonl"
 
 
 def test_dockerfile_no_declara_secretos() -> None:
