@@ -45,6 +45,9 @@ def test_delivery_publica_digest_y_serializa_ambiente() -> None:
     assert jobs["publish"]["needs"] == "build"
     assert jobs["build"]["needs"] == ["tests", "eval"]
     assert jobs["deploy"]["needs"] == "resolve-digest"
+    # Un dispatch (promover o revertir) salta publish: deploy debe correr igual si resolve-digest pasó.
+    assert "!cancelled()" in jobs["deploy"]["if"]
+    assert "needs.resolve-digest.result == 'success'" in jobs["deploy"]["if"]
     assert jobs["deploy"]["environment"] == "production-course-demo"
     assert jobs["deploy"]["concurrency"]["group"] == "production-course-demo"
     assert jobs["quality"]["permissions"] == {"contents": "read"}

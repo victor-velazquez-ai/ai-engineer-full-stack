@@ -149,6 +149,8 @@ jobs:
 
   deploy:
     needs: resolve-digest
+    # En un dispatch publish se salta y ese skipped se propaga por needs: sin esta condición deploy nunca corre.
+    if: ${{ !cancelled() && needs.resolve-digest.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production-course-demo
