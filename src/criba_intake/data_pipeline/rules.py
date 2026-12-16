@@ -87,7 +87,7 @@ QUALITY_RULES: tuple[QualityRule, ...] = (
 # conservan aquí la misma regla probada que usa la canalización.
 CHALLENGE_RULES: tuple[QualityRule, ...] = (
     REQUIRED_RULE,
-    # TODO(reto-fs8): agrega aquí la regla de correo sin rechazar example.com.
+    EMAIL_RULE,
     CORRECTED_AT_RULE,
     YEARS_RULE,
 )
