@@ -94,6 +94,25 @@ mutantes en copias temporales: pérdida de aislamiento, pérdida de revisión de
 secretos y descripción vacía. La solución de referencia vive fuera de `main`,
 en `solucion-fs4` con el tag `fs4-reto-solucion`.
 
+### Demos reproducibles
+
+`scripts/fs4_demo.py` trabaja sólo dentro de la carpeta neutral indicada. El
+escenario `team-flow` reinicia los destinos conocidos y prepara el remoto y los
+dos clones; los demás escenarios continúan la misma historia local:
+
+```powershell
+python scripts/fs4_demo.py capture --scenario team-flow --demo-root C:\curso-git --out <git-1-1>
+python scripts/fs4_demo.py capture --scenario conflicts --demo-root C:\curso-git --out <git-1-2>
+python scripts/fs4_demo.py capture --scenario review --demo-root C:\curso-git --out <git-1-3>
+python scripts/fs4_demo.py capture --scenario secret-history --demo-root C:\curso-git --out <git-2-1>
+python scripts/fs4_demo.py capture --scenario release --demo-root C:\curso-git --out <git-2-2>
+python scripts/fs4_demo.py capture --scenario worktree-challenge --demo-root C:\curso-git --out <git-2-3>
+```
+
+Todas las vistas de GitHub son **SIMULACIÓN**. El script no usa `gh`, no hace
+push a GitHub y registra `postgres: false`; las migraciones se capturan en modo
+sin conexión con `alembic upgrade head --sql`.
+
 ## FS3 · React, Next.js y streaming
 
 ### Instalar el frontend
