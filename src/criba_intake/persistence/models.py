@@ -189,3 +189,23 @@ class ExtractionFeedback(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+
+class InterviewNote(Base):
+    __tablename__ = "interview_notes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["application_id", "tenant_id"],
+            ["applications.id", "applications.tenant_id"],
+            name="fk_interview_notes_application_tenant",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text, nullable=False)
+    application_id: Mapped[str] = mapped_column(Text, nullable=False)
+    author_username: Mapped[str] = mapped_column(Text, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
