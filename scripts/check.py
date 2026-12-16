@@ -40,6 +40,7 @@ PINS = {
     "psycopg-binary": "3.3.10",
     "psycopg-pool": "3.3.4",
     "pydantic": "2.14.4",
+    "PyJWT": "2.15.1",
     "python-multipart": "0.0.34",
     "redis": "8.2.1",
     "sqlalchemy": "2.1.10",
@@ -200,12 +201,10 @@ def check_postgres_and_seed() -> None:
 
 def check_api_isolation() -> None:
     with TestClient(app) as client:
-        sofia = client.get(
-            "/vacantes/vac-meridian-ops-001/candidatos", auth=("sofia", "sofia1234")
-        )
-        marcus = client.get(
-            "/vacantes/vac-meridian-ops-001/candidatos", auth=("marcus", "marcus1234")
-        )
+        sofia_token = client.post("/auth/login", json={"username": "sofia", "password": "sofia1234"}).json()["access_token"]
+        marcus_token = client.post("/auth/login", json={"username": "marcus", "password": "marcus1234"}).json()["access_token"]
+        sofia = client.get("/vacantes/vac-meridian-ops-001/candidatos", headers={"Authorization": f"Bearer {sofia_token}"})
+        marcus = client.get("/vacantes/vac-meridian-ops-001/candidatos", headers={"Authorization": f"Bearer {marcus_token}"})
     assert sofia.status_code == 200
     assert [item["full_name"] for item in sofia.json()] == ["Diana Ortiz", "Maya Chen"]
     assert marcus.status_code == 404
@@ -214,7 +213,7 @@ def check_api_isolation() -> None:
 
 def run_tests() -> None:
     completed = pytest.main(
-        ["-m", "not live and not fs4_challenge", "-q", str(ROOT / "tests")]
+        ["-m", "not live and not fs4_challenge and not fs11_challenge", "-q", str(ROOT / "tests")]
     )
     if completed:
         raise SystemExit(completed)
@@ -448,6 +447,67 @@ def check_fs5_challenge() -> None:
     print("[ok] FS5: llave, reserva atómica y un solo efecto verificados")
 
 
+def _run_fs11_challenge(cwd: Path) -> subprocess.CompletedProcess[str]:
+    environment = dict(os.environ)
+    python_paths = [str(cwd / "src"), str(cwd)]
+    if environment.get("PYTHONPATH"):
+        python_paths.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(python_paths)
+    environment["CRIBA_MODEL_MODE"] = "fake"
+    environment["CRIBA_REPOSITORY"] = "memory"
+    return subprocess.run(
+        [PYTHON, "-m", "pytest", "tests/challenge/test_fs11_challenge.py", "-q", "--tb=short", "--color=no", "-p", "no:cacheprovider"],
+        cwd=cwd, env=environment, text=True, encoding="utf-8", errors="replace",
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+    )
+
+
+def _apply_fs11_mutation(copy_root: Path, mutation: str) -> None:
+    vacancies = copy_root / "src" / "criba_intake" / "api" / "routes_vacantes.py"
+    panel = copy_root / "src" / "criba_intake" / "api" / "routes_panel.py"
+    security = copy_root / "src" / "criba_intake" / "core" / "security.py"
+    if mutation == "sin-tenant":
+        _replace_once(vacancies, "repository.list_candidates(vacante_id, principal.tenant_id)", 'repository.list_candidates(vacante_id, "meridian-logistics")')
+        return
+    if mutation == "tenant-del-body":
+        _replace_once(vacancies, "from fastapi import APIRouter, Depends, Path", "from fastapi import APIRouter, Depends, Path, Request")
+        _replace_once(vacancies, "async def list_candidates_challenge(\n", "async def list_candidates_challenge(\n    request: Request,\n")
+        _replace_once(vacancies, "repository.list_candidates(vacante_id, principal.tenant_id)", 'repository.list_candidates(vacante_id, str((await request.json()).get("tenant_id", principal.tenant_id)))')
+        return
+    if mutation == "sin-rol":
+        _replace_once(panel, "    principal: WritePrincipalDependency,\n", "    principal: Annotated[RecruiterPrincipal, Depends(get_principal)],\n")
+        return
+    if mutation == "guardia-vacia":
+        _replace_once(security, 'Security(get_principal, scopes=["profiles:write"])', "Security(get_principal, scopes=[])")
+        return
+    raise AssertionError(f"Mutante FS11 desconocido: {mutation}")
+
+
+def check_fs11_challenge() -> None:
+    challenge = ROOT / "tests" / "challenge" / "test_fs11_challenge.py"
+    source = challenge.read_text(encoding="utf-8")
+    forbidden = ("pytest.skip", "assert True", "pass\n")
+    required = ("client", "sofia_auth", "marcus_auth", "read_only_auth", "/vacantes/", "/panel/", "tenant_id")
+    if any(item in source for item in forbidden) or source.count("assert ") < 4 or not all(item in source for item in required):
+        print("[reto FS11] rojo: prueba controles positivos, 404 entre tenants y 403 para solo_lectura")
+        raise SystemExit(1)
+    correct = _run_fs11_challenge(ROOT)
+    if correct.returncode:
+        print(correct.stdout.rstrip())
+        print("[reto FS11] rojo: completa la prueba con rutas reales")
+        raise SystemExit(correct.returncode)
+    for mutation in ("sin-tenant", "tenant-del-body", "sin-rol", "guardia-vacia"):
+        with tempfile.TemporaryDirectory(prefix=f"criba-fs11-{mutation}-") as temporary:
+            copy_root = Path(temporary) / "ai-engineer-full-stack"
+            _copy_for_mutation(copy_root)
+            _apply_fs11_mutation(copy_root, mutation)
+            mutated = _run_fs11_challenge(copy_root)
+        if mutated.returncode == 0:
+            raise AssertionError(f"El reto FS11 no detectó el mutante: {mutation}")
+        print(f"[ok] mutante muerto: {mutation} · SIMULACIÓN")
+    print("[ok] FS11: tenant y permiso de escritura fallan cerrados")
+
+
 def check_fs4_challenge() -> None:
     markers = ("<<<<<<<", "=======", ">>>>>>>")
     tracked = (ROOT / "src" / "criba_intake" / "review_checks.py").read_text(encoding="utf-8")
@@ -567,9 +627,9 @@ def check_frontend() -> None:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     if "--solo-reto" in sys.argv[1:]:
-        # Sólo el reto activo de FS5: corre sin Postgres, Node ni navegador.
-        check_fs5_challenge()
-        print("FS5 RETO: VERDE")
+        # Sólo el reto activo de FS11: corre sin Postgres, Redis, Node ni navegador.
+        check_fs11_challenge()
+        print("FS11 RETO: VERDE")
         return
     check_pins()
     check_frontend_pins()
@@ -584,7 +644,7 @@ def main() -> None:
     check_fs10_challenge()
     check_fs4_challenge()
     check_fs5_challenge()
-    print("FS5 CHECK: VERDE")
+    print("FS11 CHECK: VERDE")
 
 
 if __name__ == "__main__":
