@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib.metadata
 import json
+import os
 import subprocess
 import sys
 import time
@@ -20,6 +21,7 @@ from criba_intake.persistence.seeds import seed_with_new_session
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PYTHON = os.environ.get("UV_PYTHON", sys.executable)
 PINS = {
     "alembic": "1.20.1",
     "fastapi": "0.168.1",
@@ -123,7 +125,7 @@ def check_no_tracked_secrets() -> None:
 
 def _run_alembic(*arguments: str, capture: bool = False) -> str:
     result = subprocess.run(
-        [sys.executable, "-m", "alembic", *arguments],
+        [PYTHON, "-m", "alembic", *arguments],
         cwd=ROOT / "frontend",
         check=True,
         text=True,
@@ -205,7 +207,7 @@ def check_api_isolation() -> None:
 
 def run_tests() -> None:
     completed = subprocess.run(
-        [sys.executable, "-m", "pytest", "-m", "not live", "-q"], cwd=ROOT, check=False
+        [PYTHON, "-m", "pytest", "-m", "not live", "-q"], cwd=ROOT, check=False
     )
     if completed.returncode:
         raise SystemExit(completed.returncode)
@@ -252,20 +254,20 @@ def check_frontend() -> None:
     _npm("run", "build")
     print("[ok] TypeScript y next build")
     creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
-    environment = dict(__import__("os").environ)
+    environment = dict(os.environ)
     environment.update(
         {
             "CRIBA_MODEL_MODE": "fake",
             "NEXT_PUBLIC_CRIBA_API_URL": "http://127.0.0.1:8000",
         }
     )
-    frontend_port = __import__("os").environ.get("CRIBA_CHECK_FRONTEND_PORT", "3000")
+    frontend_port = os.environ.get("CRIBA_CHECK_FRONTEND_PORT", "3000")
     frontend_url = f"http://127.0.0.1:{frontend_port}"
-    __import__("os").environ["CRIBA_FRONTEND_URL"] = frontend_url
-    __import__("os").environ["CRIBA_TEST_SOFIA_PASSWORD"] = "sofia1234"
-    __import__("os").environ["CRIBA_TEST_MARCUS_PASSWORD"] = "marcus1234"
+    os.environ["CRIBA_FRONTEND_URL"] = frontend_url
+    os.environ["CRIBA_TEST_SOFIA_PASSWORD"] = "sofia1234"
+    os.environ["CRIBA_TEST_MARCUS_PASSWORD"] = "marcus1234"
     api = subprocess.Popen(
-        [sys.executable, "-m", "criba_intake.server"],
+        [PYTHON, "-m", "criba_intake.server"],
         cwd=ROOT,
         env=environment,
         creationflags=creationflags,

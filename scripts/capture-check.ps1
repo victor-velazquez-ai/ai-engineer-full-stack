@@ -10,7 +10,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $outDir = [System.IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
-$python = Join-Path $repoRoot ".venv\Scripts\python.exe"
+$python = "C:\Users\rotci\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\python.exe"
 $suffix = if ($State -eq "fs3-final") { "" } else { "-solucion" }
 $ansiPath = Join-Path $outDir "stdout$suffix.ansi"
 $plainPath = Join-Path $outDir "stdout$suffix.txt"
@@ -27,13 +27,14 @@ $env:CRIBA_CHECK_FRONTEND_PORT = "3100"
 $env:UV_PYTHON = "C:\Users\rotci\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\python.exe"
 $env:UV_PYTHON_DOWNLOADS = "never"
 $env:UV_CACHE_DIR = Join-Path $repoRoot ".cache\uv"
+$env:PYTHONPATH = "$(Join-Path $repoRoot '.venv\Lib\site-packages');$(Join-Path $repoRoot 'src')"
 
 $process = Start-Process -FilePath $python -ArgumentList @("scripts/check.py") `
     -WorkingDirectory $repoRoot -WindowStyle Hidden -Wait -PassThru `
     -RedirectStandardOutput $ansiPath -RedirectStandardError $stderrPath
 $timer.Stop()
 
-$ansi = Get-Content -Raw -LiteralPath $ansiPath
+$ansi = Get-Content -Raw -Encoding utf8 -LiteralPath $ansiPath
 $plain = $ansi -replace "`e\[[0-?]*[ -/]*[@-~]", ""
 [System.IO.File]::WriteAllText($plainPath, $plain, [System.Text.UTF8Encoding]::new($false))
 
@@ -45,7 +46,7 @@ if ($State -eq "fs3-final") {
 }
 
 $package = Get-Content -Raw -LiteralPath (Join-Path $repoRoot "frontend\package.json") | ConvertFrom-Json
-$postgres = (docker exec criba-pg psql -U criba -d criba -tAc "SHOW server_version").Trim()
+$postgres = (& $python -c "import os, psycopg; url=os.environ['CRIBA_DATABASE_URL'].replace('postgresql+psycopg://','postgresql://',1); print(psycopg.connect(url).execute('SHOW server_version').fetchone()[0])").Trim()
 $commit = (git -C $repoRoot rev-parse HEAD).Trim()
 $run = [ordered]@{
     captured_at_utc = $started.ToString("o")
