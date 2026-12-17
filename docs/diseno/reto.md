@@ -1,10 +1,5 @@
 # Caso 3 · Redactor de vacantes de Criba Intake · caso ficticio
 
-<!--
-Borrador con huecos. Corre python scripts/check.py --solo-reto y corrige lo
-que marque. Quita este comentario al terminar.
--->
-
 > **Caso ficticio.** Criba Intake, sus empresas y sus reclutadores son
 > inventados para enseñar. Las cifras con URL son precios y límites
 > publicados, consultados el 2026-12-16. Las demás son ejemplo docente: no
@@ -51,13 +46,14 @@ que marque. Quita este comentario al terminar.
 |---|---|---|---|
 | tokens de entrada por borrador | 1,500 | tokens | ejemplo docente |
 | tokens de salida por borrador | 800 | tokens | ejemplo docente |
-| tiempo al primer token p95, objetivo | 2 | s |  |
+| tiempo al primer token p95, objetivo | 2 | s | ejemplo docente |
 | borrador completo, objetivo | 20 | s | ejemplo docente |
 | tope de costo por borrador | US$0.015 | por borrador | ejemplo docente |
 | precio de entrada de `claude-sonnet-5-5` | US$2.00 | por millón de tokens | [precios de Claude](https://platform.claude.com/docs/en/about-claude/pricing), 2026-12-16 |
 | precio de salida de `claude-sonnet-5-5` | US$10.00 | por millón de tokens | [precios de Claude](https://platform.claude.com/docs/en/about-claude/pricing), 2026-12-16 |
 | precio de entrada de `gpt-6.2-sol`, Standard | US$2.00 | por millón de tokens | [precios de OpenAI](https://platform.openai.com/pricing/), 2026-12-16 |
 | precio de salida de `gpt-6.2-sol`, Standard | US$10.00 | por millón de tokens | [precios de OpenAI](https://platform.openai.com/pricing/), 2026-12-16 |
+| costo del modelo por borrador | US$0.011 | por borrador | ejemplo docente: 1,500 × US$2.00 + 800 × US$10.00, por millón |
 | pico de borradores | 5 | borradores/s | ejemplo docente |
 | tokens de salida por minuto en el pico | 240,000 | tokens/min | ejemplo docente: 5 × 800 × 60 |
 | límite de tokens de salida por minuto, nivel Start, `claude-sonnet-5-5` | 400,000 | tokens/min | [límites de tasa de Claude](https://platform.claude.com/docs/en/api/rate-limits), 2026-12-16; la consola manda |
@@ -116,6 +112,9 @@ pico usamos 60 % del límite de salida del nivel Start.
 
 | falla | señal | respuesta | qué ve el usuario |
 |---|---|---|---|
+| el proveedor responde demasiadas peticiones (429) | tasa de 429 y encabezado `retry-after` | la cuota por empresa frena antes; si llega el 429, espera lo que pide el proveedor y reintenta una vez | "tu borrador está en espera", sin texto a medias |
+| el proveedor del modelo cae a mitad del streaming | el flujo se corta sin evento final | se guarda lo recibido como incompleto; se reintenta con el primario o con el respaldo evaluado | el texto parcial dice "incompleto" y ofrece reintentar |
+| el modelo devuelve una vacante inválida | el guardrail o la revisión de secciones falla | se marca el borrador y se bloquea la aprobación hasta editar | qué falta o qué hay que quitar |
 | el navegador pierde la conexión | el servidor ve el cliente cerrado | la generación termina y el borrador queda guardado | al volver, ve el borrador guardado |
 | una plantilla de otra empresa entra al prompt | prueba de aislamiento en rojo | se bloquea el despliegue | nada: nunca ve texto de otra empresa |
 | la cola de revisión crece | borradores sin aprobar por más de un día | aviso al responsable de la empresa | sus vacantes siguen sin publicarse |
@@ -125,6 +124,9 @@ pico usamos 60 % del límite de salida del nivel Start.
 - **Streaming antes del guardrail.** **Ganamos:** el primer token antes de
   2 s y un reclutador que ve avanzar el texto. **Pagamos:** puede leer algo que
   el guardrail marca al final; por eso nada se publica sin aprobación.
+- **Cuota por empresa.** **Ganamos:** una empresa no agota el límite de tasa
+  de todas. **Pagamos:** en el pico, una empresa grande espera aunque el
+  límite de la organización tenga espacio.
 
 ## Métricas
 
