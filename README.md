@@ -22,8 +22,8 @@ extracciones y el feedback de FS2, y las respuestas falsas grabadas de FS10.
 El generador usa semilla fija; no copia un dataset externo ni llama a OpenAI.
 
 ```powershell
-python scripts/generate_fs8_raw.py --out data/fs8/raw
-python scripts/run_fs8_pipeline.py --root data/fs8
+uv run --frozen python scripts/generate_fs8_raw.py --out data/fs8/raw
+uv run --frozen python scripts/run_fs8_pipeline.py --root data/fs8
 ```
 
 Bronce conserva cada archivo una sola vez, con hash, nombre, instante y lote.
@@ -42,15 +42,16 @@ muestra `new_files=0`, los mismos conteos y los mismos hashes publicados.
 
 En `fs8-final`, completa la regla `email_valid`: un correo inválido debe
 terminar en cuarentena con linaje, mientras `example.com` sigue siendo
-válido. El verificador sólo usa Python y mata cinco mutantes, sin DuckDB,
-Postgres, Redis, Node, Docker ni red:
+válido. El verificador usa Python y git, y mata cinco mutantes sin DuckDB,
+Postgres, Redis, Node, Docker ni red. Corre en tu máquina, sobre tu commit:
 
 ```powershell
-python scripts/check.py --solo-reto
+uv run --frozen python scripts/check.py --solo-reto
 ```
 
-`dat-s1` contiene generador, bronce, plata, reglas y seudonimización;
-`dat-s2` agrega oro, manifiesto incremental, promoción, runner y capturador.
+`dat-s1` contiene generador, reglas, seudonimización y las capas bronce, plata
+y oro con su manifiesto y promoción; `dat-s2` agrega el runner de extremo a
+extremo, el capturador y la imagen de datos.
 `fs8-final` deja el reto rojo y la referencia verde vive en
 `solucion-fs8`, tag `fs8-reto-solucion`.
 
@@ -73,18 +74,20 @@ concurrencia antes de promover exactamente ese digest. Las acciones están
 fijadas por SHA completo, cada job declara permisos y la única caché contiene
 dependencias de uv.
 
-Hay dos rutas preparadas. La ruta A usaría GitHub Actions, un paquete público
-en GHCR y un ambiente con revisor; **no está autorizada** y estos archivos no
-la activan por sí mismos. El curso muestra por defecto la ruta B local, sin
-GitHub ni registro. Toda aprobación, ambiente, publicación o historial remoto
-que enseña B está rotulado **SIMULACIÓN**. Sólo `delivery --no-push` necesita
+Hay dos rutas. La ruta A es la que muestra el curso: GitHub Actions real en el
+repositorio público, un paquete en GHCR y el ambiente `production-course-demo`
+con un revisor requerido. Para repetirla, usa una copia pública del repositorio,
+crea ese ambiente con un revisor y cambia `IMAGE` en `delivery.yml` por un
+paquete de tu cuenta. La ruta B es local, sin GitHub ni registro: toda
+aprobación, ambiente, publicación o historial remoto que enseña está rotulado
+**SIMULACIÓN**. Sólo `delivery --no-push` necesita
 Docker y devuelve un ID local real; si Docker no responde, falla sin inventar
 un digest.
 
 ```powershell
-python scripts/ci_local.py quality
-python scripts/ci_local.py delivery --no-push
-python scripts/ci_local.py rollback --digest sha256:<DIGEST_LOCAL_REAL>
+uv run --frozen python scripts/ci_local.py quality
+uv run --frozen python scripts/ci_local.py delivery --no-push
+uv run --frozen python scripts/ci_local.py rollback --digest sha256:<DIGEST_LOCAL_REAL>
 ```
 
 La eval offline recorre veinte CVs sintéticos: diez de Meridian, diez de
@@ -95,8 +98,8 @@ forma determinista por SHA. Es un simulador sin red y **no predice la conducta
 de un modelo real**.
 
 ```powershell
-python scripts/eval_fs7.py --gold data/fs7/gold.json --prompt prompts/extract-profile.txt --min-field 0.95 --min-overall 0.98 --out reports/fs7-eval.json
-python scripts/eval_fs7.py --gold data/fs7/gold.json --prompt prompts/regresivo.txt --min-field 0.95 --min-overall 0.98 --out reports/fs7-eval-regresivo.json
+uv run --frozen python scripts/eval_fs7.py --gold data/fs7/gold.json --prompt prompts/extract-profile.txt --min-field 0.95 --min-overall 0.98 --out reports/fs7-eval.json
+uv run --frozen python scripts/eval_fs7.py --gold data/fs7/gold.json --prompt prompts/regresivo.txt --min-field 0.95 --min-overall 0.98 --out reports/fs7-eval-regresivo.json
 ```
 
 ### Reto FS7 y checkpoints
@@ -107,7 +110,7 @@ mata seis mutantes: job ausente, dependencia ausente, umbrales reducidos, un
 solo caso, regresión aceptada y cambio sólo comentado.
 
 ```powershell
-python scripts/check.py --solo-reto
+uv run --frozen python scripts/check.py --solo-reto
 ```
 
 `fs7-inicio` coincide con `fs6-final`; `ci-s1` fija calidad y eval; `ci-s2`
@@ -160,7 +163,7 @@ servicio con usuario `node`, salud, dependencia sana de la API, puerto
 `127.0.0.1:3000` y límite de 256 M.
 
 ```powershell
-python scripts/check.py --solo-reto
+uv run --frozen python scripts/check.py --solo-reto
 ```
 
 El verificador es estático: no usa Docker y ejecuta seis mutantes en copias
@@ -194,9 +197,9 @@ Git ni llega al frontend. Las credenciales de Sofia, Marcus y `solo_lectura`
 son fixtures sintéticas del **CASO FICTICIO**.
 
 ```powershell
-python -m uvicorn criba_intake.main:app --host 127.0.0.1 --port 8000
+uv run --frozen python -m uvicorn criba_intake.main:app --host 127.0.0.1 --port 8000
 # POST /auth/login con JSON {"username": "...", "password": "..."}
-python -m pytest -m "security and not postgres and not live and not redis" -q
+uv run --frozen python -m pytest -m "security and not postgres and not live and not redis" -q
 ```
 
 El panel envía usuario y contraseña una vez a `/auth/login` y conserva sólo el
@@ -214,7 +217,7 @@ cuatro copias mutadas: sin tenant, tenant tomado del cuerpo, sin rol y guardia
 vacía. El reto de FS5 ya forma parte de la suite normal y está resuelto.
 
 ```powershell
-python -m scripts.check --solo-reto
+uv run --frozen python -m scripts.check --solo-reto
 ```
 
 Checkpoints: `fs11-inicio`, `auth-s1`, `auth-s2`, `fs11-final`; la solución
@@ -244,8 +247,8 @@ Levanta únicamente Redis, luego la API y el trabajador en terminales separadas:
 docker compose up -d redis
 $env:CRIBA_REDIS_URL = "redis://127.0.0.1:56379/0"
 $env:CRIBA_JOB_STORE = "redis"
-python -m uvicorn criba_intake.main:app --host 127.0.0.1 --port 8000
-python -m dramatiq criba_intake.jobs.actors --processes 1 --threads 4
+uv run --frozen python -m uvicorn criba_intake.main:app --host 127.0.0.1 --port 8000
+uv run --frozen python -m dramatiq criba_intake.jobs.actors --processes 1 --threads 4
 ```
 
 El proveedor limitante de las demostraciones es local y está rotulado
@@ -255,8 +258,8 @@ de fallidos. Los 500 PDFs generados por el comando siguiente son **CVs
 SINTÉTICOS** del **CASO FICTICIO** y usan correos `example.com`:
 
 ```powershell
-python scripts/generate_fs5_batch.py --seed 505 --count 500 --out .cache/fs5-batch
-python -m pytest -m "not postgres and not live" -q
+uv run --frozen python scripts/generate_fs5_batch.py --seed 505 --count 500 --out .cache/fs5-batch
+uv run --frozen python -m pytest -m "not postgres and not live" -q
 ```
 
 ### Reto FS5
@@ -268,7 +271,7 @@ vacías, `assert True` y comprobar únicamente el id; además mata tres mutantes
 copias temporales: llave aleatoria, reserva no atómica y doble envío.
 
 ```powershell
-python scripts/check.py --solo-reto
+uv run --frozen python scripts/check.py --solo-reto
 ```
 
 La solución vive fuera de `main`, en `solucion-fs5`, tag
@@ -339,7 +342,7 @@ las capturas sí son ejecuciones locales reales.
 
 ### Reto FS4
 
-Ejecuta `python scripts/prepare_fs4_challenge.py` desde un working tree limpio.
+Ejecuta `uv run --frozen python scripts/prepare_fs4_challenge.py` desde un working tree limpio.
 El script crea dos ramas desde la misma base y deja un conflicto intencional en
 `src/criba_intake/review_checks.py`. Resuélvelo conservando
 `tenant-isolation` y `no-secrets`, completa `docs/reto-fs4-pr.md`, añade los
@@ -347,7 +350,7 @@ archivos y confirma el merge. La descripción debe incluir resumen, riesgo,
 pruebas, evidencia y todas las casillas marcadas.
 
 ```powershell
-python scripts/check.py --solo-reto
+uv run --frozen python scripts/check.py --solo-reto
 ```
 
 El verificador exige ambos lados, rechaza marcadores pendientes y mata tres
@@ -362,12 +365,12 @@ escenario `team-flow` reinicia los destinos conocidos y prepara el remoto y los
 dos clones; los demás escenarios continúan la misma historia local:
 
 ```powershell
-python scripts/fs4_demo.py capture --scenario team-flow --demo-root C:\curso-git --out <git-1-1>
-python scripts/fs4_demo.py capture --scenario conflicts --demo-root C:\curso-git --out <git-1-2>
-python scripts/fs4_demo.py capture --scenario review --demo-root C:\curso-git --out <git-1-3>
-python scripts/fs4_demo.py capture --scenario secret-history --demo-root C:\curso-git --out <git-2-1>
-python scripts/fs4_demo.py capture --scenario release --demo-root C:\curso-git --out <git-2-2>
-python scripts/fs4_demo.py capture --scenario worktree-challenge --demo-root C:\curso-git --out <git-2-3>
+uv run --frozen python scripts/fs4_demo.py capture --scenario team-flow --demo-root C:\curso-git --out <git-1-1>
+uv run --frozen python scripts/fs4_demo.py capture --scenario conflicts --demo-root C:\curso-git --out <git-1-2>
+uv run --frozen python scripts/fs4_demo.py capture --scenario review --demo-root C:\curso-git --out <git-1-3>
+uv run --frozen python scripts/fs4_demo.py capture --scenario secret-history --demo-root C:\curso-git --out <git-2-1>
+uv run --frozen python scripts/fs4_demo.py capture --scenario release --demo-root C:\curso-git --out <git-2-2>
+uv run --frozen python scripts/fs4_demo.py capture --scenario worktree-challenge --demo-root C:\curso-git --out <git-2-3>
 ```
 
 Todas las vistas de GitHub son **SIMULACIÓN**. El script no usa `gh`, no hace
@@ -539,8 +542,8 @@ Credenciales didácticas ficticias: `sofia/sofia1234` para Meridian Logistics y 
 | `fs7-final` | FS7 completo; sólo falta exigir `eval` desde `build` |
 | `fs7-reto-solucion` | gate verde y seis mutantes muertos, fuera de `main` |
 | `fs8-inicio` | mismo commit exacto que `fs7-final`, antes de integrar el reto FS7 |
-| `dat-s1` | generador, bronce, plata, reglas, cuarentena y seudonimización |
-| `dat-s2` | oro, incremental, manifiesto, promoción y capturador |
+| `dat-s1` | generador, reglas, cuarentena, seudonimización, capas bronce, plata y oro, manifiesto y promoción |
+| `dat-s2` | runner de extremo a extremo, capturador e imagen de datos |
 | `fs8-final` | FS8 completo; sólo falta activar la regla `email_valid` |
 | `fs8-reto-solucion` | correo inválido en cuarentena y cinco mutantes muertos |
 
